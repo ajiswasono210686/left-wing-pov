@@ -1423,6 +1423,29 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
         abdR = lerp(abdR, 0.42, ready);
       }
 
+      // Physical two-hand ball cradle (GK catch/hold & throw-in overhead hold)
+      let elbowYawL = 0;
+      let elbowYawR = 0;
+      if (this.holdingBall) {
+        armL = 0.54;
+        armR = 0.54;
+        elbowL = 1.42;
+        elbowR = 1.42;
+        abdL = -0.16;
+        abdR = -0.16;
+        elbowYawL = 0.48;
+        elbowYawR = -0.48;
+      } else if (this.holdingBallOverhead) {
+        armL = 2.72;
+        armR = 2.72;
+        elbowL = 0.52;
+        elbowR = 0.52;
+        abdL = -0.1;
+        abdR = -0.1;
+        elbowYawL = 0.28;
+        elbowYawR = -0.28;
+      }
+
       // ---- Torso ----
       let spineLean = 0.04
         + (0.08 + 0.16 * s) * runW * m
@@ -1489,8 +1512,8 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
       const armRestOff = a.isGlb ? GLB_ARM_REST_ABD : 0;
       a.leftArm.shoulder.rotation.set(-armL, 0, -(abdL - armRestOff));
       a.rightArm.shoulder.rotation.set(-armR, 0, abdR - armRestOff);
-      a.leftArm.elbow.rotation.set(-elbowL, 0, 0);
-      a.rightArm.elbow.rotation.set(-elbowR, 0, 0);
+      a.leftArm.elbow.rotation.set(-elbowL, elbowYawL, 0);
+      a.rightArm.elbow.rotation.set(-elbowR, elbowYawR, 0);
 
       // Natural finger curl: relaxed open when jogging/idle, driving sprint curl when sprinting
       if (!isGK && a.leftArm.fingers && a.rightArm.fingers) {
