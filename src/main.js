@@ -263,7 +263,8 @@ const state = {
   viewMode: 'auto', // 'auto' | 'landscape'
   isRotatedLandscape: false,
   gfxQuality: 'smooth', // 'smooth' | 'high'
-  restart: null, // null | { type: 'throwin'|'goalkick'|'corner', team, x, z, taker, timer }
+  restart: null, // null | { type: 'throwin'|'goalkick'|'corner'|'kickoff', team, x, z, taker, timer }
+  nextKickoffTeam: 'red', // 'red' | 'white' (conceding team kicks off after a goal)
 };
 
 // Input state
@@ -293,21 +294,32 @@ function formatClock(sec) {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-function resetPlayPositions(resetScore = false) {
+function resetPlayPositions(resetScore = false, kickoffTeam = 'red') {
   if (resetScore) {
     state.scoreRed = 0;
     state.scoreBlue = 0;
     state.clockSec = 0;
+    state.nextKickoffTeam = 'red';
     scoreRedEl.textContent = '0';
     scoreBlueEl.textContent = '0';
     clockEl.textContent = '00:00';
+    kickoffTeam = 'red';
   }
 
+  const whiteKicksOff = kickoffTeam === 'white';
+
   // Kickoff / reset cleanly from the center spot
-  player.pos.set(-1.3, 0, 1.4);
+  if (whiteKicksOff) {
+    // Red stands outside the center circle while White takes kickoff
+    player.pos.set(-3.2, 0, 10.2);
+    player.yaw = -0.22;
+    player.pitch = -0.1;
+  } else {
+    player.pos.set(-1.3, 0, 1.4);
+    player.yaw = -0.18;
+    player.pitch = -0.14;
+  }
   player.vel.set(0, 0, 0);
-  player.yaw = -0.18;
-  player.pitch = -0.14;
   player.stamina = 1.0;
   player.cutInTimer = 0;
   player.jumpY = 0;
@@ -321,14 +333,16 @@ function resetPlayPositions(resetScore = false) {
   ball.vel.set(0, 0, 0);
   ball.spin.set(0, 0, 0);
   ball.shotCooldown = 0.25;
-  ball.lastTouchTeam = 'red';
+  ball.lastTouchTeam = kickoffTeam;
   ball.carrier = null;
   ball.aiTouchLock = 0;
   ball.userCalledPass = false;
   state.restart = null;
 
   teammates.forEach((t) => {
-    t.root.position.set(t.homeX, 0, t.homeZ);
+    // If White kicks off, Red striker backs outside center circle
+    const tz = whiteKicksOff && t.homeZ < 10.0 ? Math.max(10.2, t.homeZ + 9.0) : t.homeZ;
+    t.root.position.set(t.homeX, 0, tz);
     t.vx = 0;
     t.vz = 0;
     t.kickTimer = 0;
@@ -339,8 +353,14 @@ function resetPlayPositions(resetScore = false) {
     t.root.rotation.y = Math.PI;
   });
 
+  let whiteKickoffTaker = null;
   opponents.forEach((o) => {
-    o.root.position.set(o.homeX, 0, o.homeZ);
+    if (whiteKicksOff && o.role === 'st') {
+      o.root.position.set(0.0, 0, -0.78);
+      whiteKickoffTaker = o;
+    } else {
+      o.root.position.set(o.homeX, 0, o.homeZ);
+    }
     o.vx = 0;
     o.vz = 0;
     o.kickTimer = 0;
@@ -350,6 +370,18 @@ function resetPlayPositions(resetScore = false) {
     o.holdingBallOverhead = false;
     o.root.rotation.y = 0;
   });
+
+  if (whiteKicksOff && whiteKickoffTaker) {
+    state.restart = {
+      type: 'kickoff',
+      team: 'white',
+      x: 0,
+      z: 0,
+      taker: whiteKickoffTaker,
+      timer: 0.95,
+    };
+    showBanner('KICK OFF', 'White restarts from center', 1.3);
+  }
 
   cancelCharge();
 }
@@ -1294,7 +1326,8 @@ function updateBall(dt) {
       env.northGoal.ripple = 1.0;
       audio.playNetSwish();
       audio.playGoalCheer();
-      showBanner('GOAL', 'Top finish from the wing', 2.4);
+      showBanner('GOAL', 'White to kick off from center', 2.4);
+      state.nextKickoffTeam = 'white';
       state.goalFreezeTimer = 2.6;
       ball.vel.multiplyScalar(0.32);
     } else if (ball.pos.z > PITCH.halfL + 0.12 && Math.abs(ball.pos.x) < hw - 0.12 && ball.pos.y < PITCH.goalHeight) {
@@ -1303,7 +1336,8 @@ function updateBall(dt) {
       env.southGoal.ripple = 1.0;
       audio.playNetSwish();
       audio.playWhistle(true);
-      showBanner('GOAL CONCEDED', 'Resetting on the left wing', 2.2);
+      showBanner('GOAL CONCEDED', 'Red to kick off from center', 2.2);
+      state.nextKickoffTeam = 'red';
       state.goalFreezeTimer = 2.5;
       ball.vel.multiplyScalar(0.32);
     }
@@ -1524,9 +1558,38 @@ function updateRestart(dt) {
       const targetZ = team === 'red' ? -43.5 : 43.5;
       const targetX = (Math.random() - 0.5) * 8;
       aiKickBall(taker, targetX, targetZ, 24.5, 8.2, r.x < 0 ? 3.8 : -3.8);
+    } else if (r.type === 'kickoff' && taker) {
+      // Conceding team takes center kickoff cleanly back to a supporting midfielder
+      const receiver = mates.find((m) => m.role === 'cam' || m.role === 'cm') || mates[0];
+      const tx = receiver ? receiver.root.position.x : (team === 'white' ? 1.5 : -2.0);
+      const tz = receiver ? receiver.root.position.z : (team === 'white' ? -13.0 : 12.0);
+      aiKickBall(taker, tx, tz, 14.5, 0.4);
     }
   }
   return true;
+}
+
+/**
+ * Back-pass & sweeper-keeper foot distribution: GK clears long upfield or passes to an open teammate.
+ */
+function gkClearOrPass(gk, team) {
+  const mates = team === 'red' ? teammates : opponents;
+  const dirZ = team === 'red' ? -1 : 1;
+  // 55% booming long clearance, 45% crisp foot pass to an open wide defender/midfielder
+  if (Math.random() < 0.55) {
+    const tx = team === 'red' && Math.random() < 0.55 ? player.pos.x : (Math.random() - 0.5) * 34;
+    const tz = dirZ * (4 + Math.random() * 20);
+    aiKickBall(gk, tx, tz, 27 + Math.random() * 5, 8.8 + Math.random() * 1.8);
+    showBanner('GK CLEAR', team === 'red' ? 'Red keeper boots it long' : 'White keeper clears long', 1.1);
+  } else {
+    const wideMates = mates.filter((m) => m !== gk && m.role !== 'gk' && Math.abs(m.root.position.x) > 8);
+    const target = wideMates[Math.floor(Math.random() * wideMates.length)] || mates.find((m) => m !== gk);
+    const tx = target ? target.root.position.x : (Math.random() > 0.5 ? 18 : -18);
+    const tz = target ? target.root.position.z : dirZ * -26;
+    const d = Math.hypot(tx - gk.root.position.x, tz - gk.root.position.z);
+    aiKickBall(gk, tx, tz, THREE.MathUtils.clamp(14 + d * 0.34, 15, 24), d > 22 ? 4.5 : 0.8);
+    showBanner('GK PASS', team === 'red' ? 'Red keeper passes out' : 'White keeper passes out', 1.0);
+  }
 }
 
 function aiKickBall(kicker, targetX, targetZ, speed, loft = 1.2, spinY = 0) {
@@ -1612,32 +1675,58 @@ function updateAI(dt) {
       }
       t.holdingBall = false;
 
-      const targetX = THREE.MathUtils.clamp(ball.pos.x * 0.34, -3.1, 3.1);
-      const dx = targetX - t.root.position.x;
-      t.vx = THREE.MathUtils.lerp(t.vx, THREE.MathUtils.clamp(dx * 4.8, -5.8, 5.8), dt * 5.2);
-      t.root.position.x += t.vx * dt;
-      t.root.position.z = THREE.MathUtils.lerp(t.root.position.z, t.homeZ, dt * 2.5);
+      // Active sweeper-keeper rush if ball enters Red's penalty area (z >= 36, |x| <= 19.5)
+      const inRedBox = ball.pos.z >= 36.0 && Math.abs(ball.pos.x) <= 19.5 && !isBallHeldByGK();
+      if (inRedBox && state.goalFreezeTimer <= 0) {
+        const rushX = THREE.MathUtils.clamp(ball.pos.x, -16.5, 16.5);
+        const rushZ = THREE.MathUtils.clamp(ball.pos.z, 37.5, 51.0);
+        const rdx = rushX - t.root.position.x;
+        const rdz = rushZ - t.root.position.z;
+        const rd = Math.hypot(rdx, rdz) || 1;
+        const rushSpeed = rd > 1.2 ? 6.4 : 4.2;
+        t.vx = THREE.MathUtils.lerp(t.vx, (rdx / rd) * rushSpeed, dt * 6.5);
+        t.vz = THREE.MathUtils.lerp(t.vz, (rdz / rd) * rushSpeed, dt * 6.5);
+        t.root.position.x += t.vx * dt;
+        t.root.position.z += t.vz * dt;
+      } else {
+        const targetX = THREE.MathUtils.clamp(ball.pos.x * 0.34, -3.1, 3.1);
+        const dx = targetX - t.root.position.x;
+        t.vx = THREE.MathUtils.lerp(t.vx, THREE.MathUtils.clamp(dx * 4.8, -5.8, 5.8), dt * 5.2);
+        t.vz = THREE.MathUtils.lerp(t.vz, (t.homeZ - t.root.position.z) * 2.5, dt * 4.0);
+        t.root.position.x += t.vx * dt;
+        t.root.position.z += t.vz * dt;
+      }
       t.root.rotation.y = Math.atan2(ball.pos.x - t.root.position.x, ball.pos.z - t.root.position.z);
 
-      // Home Red GK catches & holds moderate shots/loose balls or dives to parry hard corner shots!
+      // Home Red GK ball handling with real FIFA back-pass rule:
+      // - Last touched by OPPONENT ('white') -> may catch & hold OR kick/parry directly!
+      // - Last touched by TEAMMATE ('red')   -> CANNOT pick up with hands; must kick long or pass!
       const distToBall = Math.hypot(ball.pos.x - t.root.position.x, ball.pos.z - t.root.position.z);
       const ballSpeed = Math.hypot(ball.vel.x, ball.vel.z);
+      const isBackPass = ball.lastTouchTeam === 'red';
       if (
         ball.aiTouchLock <= 0 &&
         ball.carrier !== t &&
-        distToBall < 2.05 &&
-        ball.pos.y < 2.3 &&
+        distToBall < 2.1 &&
+        ball.pos.y < 2.35 &&
         t.diveTimer <= 0 &&
         state.goalFreezeTimer <= 0 &&
-        (ball.vel.z > 2 || ballSpeed < 10)
+        (inRedBox || ball.vel.z > 2 || ballSpeed < 10)
       ) {
-        if (ballSpeed < 18 || Math.random() < 0.62) {
+        if (isBackPass) {
+          // Back-pass rule: feet only (clear long or pass out)
+          gkClearOrPass(t, 'red');
+        } else if (ballSpeed < 18 && Math.random() < 0.72) {
+          // Opponent touch -> GK catches & holds securely!
           ball.carrier = t;
           ball.lastTouchTeam = 'red';
           ball.vel.set(0, 0, 0);
           t.gkHoldTimer = 1.45;
           audio.playTouch();
           showBanner('KEEPER CATCH', 'Red keeper holds the ball', 1.15);
+        } else if (ballSpeed < 14) {
+          // Opponent loose ball in box -> direct clearance/pass
+          gkClearOrPass(t, 'red');
         } else {
           t.diveDir = ball.pos.x > t.root.position.x ? 1 : -1;
           t.diveTimer = 0.65;
@@ -1651,7 +1740,7 @@ function updateAI(dt) {
         }
       }
 
-      t.updateAnimation(dt, Math.abs(t.vx), ball.pos);
+      t.updateAnimation(dt, Math.hypot(t.vx, t.vz), ball.pos);
       return;
     }
 
@@ -1869,31 +1958,58 @@ function updateAI(dt) {
       }
       o.holdingBall = false;
 
-      const targetX = THREE.MathUtils.clamp(ball.pos.x * 0.34, -3.2, 3.2);
-      const dx = targetX - o.root.position.x;
-      o.vx = THREE.MathUtils.lerp(o.vx, THREE.MathUtils.clamp(dx * 5.2, -6.5, 6.5), dt * 6);
-      o.root.position.x += o.vx * dt;
-      o.root.position.z = THREE.MathUtils.lerp(o.root.position.z, o.homeZ, dt * 2.5);
+      // Active sweeper-keeper rush if ball enters White's penalty area (z <= -36, |x| <= 19.5)
+      const inWhiteBox = ball.pos.z <= -36.0 && Math.abs(ball.pos.x) <= 19.5 && !isBallHeldByGK();
+      if (inWhiteBox && state.goalFreezeTimer <= 0) {
+        const rushX = THREE.MathUtils.clamp(ball.pos.x, -16.5, 16.5);
+        const rushZ = THREE.MathUtils.clamp(ball.pos.z, -51.0, -37.5);
+        const rdx = rushX - o.root.position.x;
+        const rdz = rushZ - o.root.position.z;
+        const rd = Math.hypot(rdx, rdz) || 1;
+        const rushSpeed = rd > 1.2 ? 6.6 : 4.2;
+        o.vx = THREE.MathUtils.lerp(o.vx, (rdx / rd) * rushSpeed, dt * 6.5);
+        o.vz = THREE.MathUtils.lerp(o.vz, (rdz / rd) * rushSpeed, dt * 6.5);
+        o.root.position.x += o.vx * dt;
+        o.root.position.z += o.vz * dt;
+      } else {
+        const targetX = THREE.MathUtils.clamp(ball.pos.x * 0.34, -3.2, 3.2);
+        const dx = targetX - o.root.position.x;
+        o.vx = THREE.MathUtils.lerp(o.vx, THREE.MathUtils.clamp(dx * 5.2, -6.5, 6.5), dt * 6);
+        o.vz = THREE.MathUtils.lerp(o.vz, (o.homeZ - o.root.position.z) * 2.5, dt * 4.0);
+        o.root.position.x += o.vx * dt;
+        o.root.position.z += o.vz * dt;
+      }
       o.root.rotation.y = Math.atan2(ball.pos.x - o.root.position.x, ball.pos.z - o.root.position.z);
 
+      // Away White GK ball handling with real FIFA back-pass rule:
+      // - Last touched by OPPONENT ('red')   -> may catch & hold OR kick/parry directly!
+      // - Last touched by TEAMMATE ('white') -> CANNOT pick up with hands; must kick long or pass!
       const distToBall = Math.hypot(ball.pos.x - o.root.position.x, ball.pos.z - o.root.position.z);
       const ballSpeed = Math.hypot(ball.vel.x, ball.vel.z);
+      const isBackPass = ball.lastTouchTeam === 'white';
       if (
         ball.aiTouchLock <= 0 &&
         ball.carrier !== o &&
-        distToBall < 2.1 &&
+        distToBall < 2.15 &&
         ball.pos.y < 2.35 &&
         o.diveTimer <= 0 &&
         state.goalFreezeTimer <= 0 &&
-        (ball.vel.z < -2 || ballSpeed < 10)
+        (inWhiteBox || ball.vel.z < -2 || ballSpeed < 10)
       ) {
-        if (ballSpeed < 19 || Math.random() < 0.58) {
+        if (isBackPass) {
+          // Back-pass rule: feet only (clear long or pass out)
+          gkClearOrPass(o, 'white');
+        } else if (ballSpeed < 19 && Math.random() < 0.7) {
+          // Opponent touch -> GK catches & holds securely!
           ball.carrier = o;
           ball.lastTouchTeam = 'white';
           ball.vel.set(0, 0, 0);
           o.gkHoldTimer = 1.45;
           audio.playTouch();
           showBanner('KEEPER CATCH', 'White keeper holds the ball', 1.2);
+        } else if (ballSpeed < 14) {
+          // Opponent loose ball in box -> direct clearance/pass
+          gkClearOrPass(o, 'white');
         } else {
           o.diveDir = ball.pos.x > o.root.position.x ? -1 : 1;
           o.diveTimer = 0.65;
@@ -1907,7 +2023,7 @@ function updateAI(dt) {
         }
       }
 
-      o.updateAnimation(dt, Math.abs(o.vx), ball.pos);
+      o.updateAnimation(dt, Math.hypot(o.vx, o.vz), ball.pos);
       return;
     }
 
@@ -2229,7 +2345,7 @@ function animate(nowMs = performance.now()) {
     if (state.goalFreezeTimer > 0) {
       state.goalFreezeTimer -= dt;
       if (state.goalFreezeTimer <= 0) {
-        resetPlayPositions(false);
+        resetPlayPositions(false, state.nextKickoffTeam);
         audio.playWhistle(false);
       }
     }
