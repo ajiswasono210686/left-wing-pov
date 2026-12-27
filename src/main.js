@@ -24,7 +24,6 @@ const statusMsg = document.getElementById('status-msg');
 
 const hudTop = document.getElementById('hud-top');
 const hudBottom = document.getElementById('hud-bottom');
-const reticle = document.getElementById('reticle');
 const scoreRedEl = document.getElementById('score-red');
 const scoreBlueEl = document.getElementById('score-blue');
 const clockEl = document.getElementById('match-clock');
@@ -249,6 +248,9 @@ const state = {
   chargePower: 0,
   chargeLoft: false, // true when Pass/Cross button is swiped upward -> lobbed/lambung
   handKickRecoil: 0,
+  handCallTimer: 0, // raises right hand upward when calling for the ball
+  celebrationType: 0, // 0 = none, 1 = knee slide, 2 = jump fist-pump, 3 = airplane, 4 = salute
+  celebrationTeam: null, // 'red' | 'white' | null
   goalFreezeTimer: 0,
   bannerTimer: 0,
   showOnScreenControls:
@@ -338,6 +340,9 @@ function resetPlayPositions(resetScore = false, kickoffTeam = 'red') {
   ball.aiTouchLock = 0;
   ball.userCalledPass = false;
   state.restart = null;
+  state.celebrationType = 0;
+  state.celebrationTeam = null;
+  state.handCallTimer = 0;
 
   teammates.forEach((t) => {
     // If White kicks off, Red striker backs outside center circle
@@ -350,6 +355,7 @@ function resetPlayPositions(resetScore = false, kickoffTeam = 'red') {
     t.diveTimer = 0;
     t.holdingBall = false;
     t.holdingBallOverhead = false;
+    t.celebrationMode = 0;
     t.root.rotation.y = Math.PI;
   });
 
@@ -368,6 +374,7 @@ function resetPlayPositions(resetScore = false, kickoffTeam = 'red') {
     o.diveTimer = 0;
     o.holdingBall = false;
     o.holdingBallOverhead = false;
+    o.celebrationMode = 0;
     o.root.rotation.y = 0;
   });
 
@@ -389,9 +396,9 @@ function resetPlayPositions(resetScore = false, kickoffTeam = 'red') {
 function startCharge(action, isLofted = false) {
   if (state.mode !== 'playing') return;
   if (action === 'pass' && getBallDistance() > 3.1) {
-    // When away from the ball, Pass immediately calls for a pass from Red teammates
+    // When away from the ball, Pass calls for the ball with a raised right hand (no text popup!)
     ball.userCalledPass = true;
-    showBanner('CALLING', 'Asking for the pass', 0.85);
+    state.handCallTimer = 1.15;
     return;
   }
   state.chargeAction = action;
@@ -482,7 +489,6 @@ function tryConnectPlayerHeader() {
   player.camShake = 0.15 * p;
   state.handKickRecoil = 0.65;
   audio.playHeader(p);
-  showBanner('HEADER', attackingGoal ? 'Bullet header on goal' : 'Aerial flick', 1.15);
   return true;
 }
 
@@ -539,10 +545,10 @@ function triggerShot(powerNorm) {
 
 function triggerPass(powerNorm = 0.55, isLofted = false) {
   if (isBallHeldByGK()) return;
-  // If user doesn't have the ball, calling Pass signals Red teammates to pass back to you!
+  // If user doesn't have the ball, calling Pass raises right hand and signals Red teammates!
   if (getBallDistance() > 3.2) {
     ball.userCalledPass = true;
-    showBanner('CALLING', 'Asking for the pass', 0.85);
+    state.handCallTimer = 1.15;
     return;
   }
   // Contextual cushioned header pass when ball is airborne
@@ -592,7 +598,6 @@ function triggerPass(powerNorm = 0.55, isLofted = false) {
   state.handKickRecoil = 0.7;
   povLimbs.triggerKick();
   audio.playKick(0.35 + p * 0.5);
-  if (isLofted) showBanner('PASS LAMBUNG', 'Lofted pass', 0.95);
 }
 
 function triggerCross(powerNorm = 0.65, isLofted = false) {
@@ -621,7 +626,6 @@ function triggerCross(powerNorm = 0.65, isLofted = false) {
   state.handKickRecoil = 0.85;
   povLimbs.triggerKick();
   audio.playKick(0.45 + p * 0.5);
-  showBanner(isLofted ? 'CROSS LAMBUNG' : 'CROSS DATAR', isLofted ? 'High sweeping cross' : 'Low driven cross', 1.1);
 }
 
 function triggerCutIn() {
@@ -732,7 +736,6 @@ function startMatch() {
   overlay.hidden = true;
   hudTop.hidden = false;
   hudBottom.hidden = false;
-  reticle.hidden = false;
   povHandsWrap.hidden = false;
   syncOnScreenControls();
 
@@ -754,14 +757,12 @@ function pauseMatch() {
   btnResume.hidden = false;
   btnOverlayReset.hidden = false;
   overlay.hidden = false;
-  reticle.hidden = true;
 }
 
 function resumeMatch() {
   if (state.mode !== 'paused') return;
   state.mode = 'playing';
   overlay.hidden = true;
-  reticle.hidden = false;
   requestCanvasPointerLock();
 }
 
@@ -866,10 +867,10 @@ window.addEventListener('mousemove', (e) => {
   const sens = 0.0024;
   if (document.pointerLockElement === canvas) {
     if (Math.abs(e.movementX) > 0.5 || Math.abs(e.movementY) > 0.5) {
-      player.manualLookTimer = 1.1;
+      player.manualLookTimer = 0.18;
     }
     player.yaw -= e.movementX * sens;
-    player.pitch = THREE.MathUtils.clamp(player.pitch - e.movementY * sens, -1.18, 0.52);
+    player.pitch = THREE.MathUtils.clamp(player.pitch - e.movementY * sens, -0.84, 0.52);
   } else if (draggingLook) {
     const dx = e.clientX - lastPointerX;
     const dy = e.clientY - lastPointerY;
@@ -880,10 +881,10 @@ window.addEventListener('mousemove', (e) => {
       cancelCharge();
     }
     if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
-      player.manualLookTimer = 1.1;
+      player.manualLookTimer = 0.18;
     }
     player.yaw -= dx * sens * 1.8;
-    player.pitch = THREE.MathUtils.clamp(player.pitch - dy * sens * 1.5, -1.18, 0.52);
+    player.pitch = THREE.MathUtils.clamp(player.pitch - dy * sens * 1.5, -0.84, 0.52);
   }
 });
 
@@ -895,7 +896,7 @@ canvas.addEventListener('touchstart', (e) => {
     lookTouchId = t.identifier;
     lastTouchLookX = t.clientX;
     lastTouchLookY = t.clientY;
-    player.manualLookTimer = 1.1;
+    player.manualLookTimer = 0.18;
   }
 }, { passive: false });
 
@@ -912,8 +913,8 @@ canvas.addEventListener('touchmove', (e) => {
       const dy = state.isRotatedLandscape ? -rawDx : rawDy;
       const touchSens = 0.0052;
       player.yaw -= dx * touchSens;
-      player.pitch = THREE.MathUtils.clamp(player.pitch - dy * touchSens * 0.72, -1.18, 0.52);
-      player.manualLookTimer = 1.1;
+      player.pitch = THREE.MathUtils.clamp(player.pitch - dy * touchSens * 0.72, -0.84, 0.52);
+      player.manualLookTimer = 0.18;
       break;
     }
   }
@@ -1233,9 +1234,35 @@ function updatePovHandsOverlay(dt, speedNorm) {
   if (state.handKickRecoil > 0) {
     state.handKickRecoil = Math.max(0, state.handKickRecoil - dt * 3.6);
   }
+  if (state.handCallTimer > 0) {
+    state.handCallTimer = Math.max(0, state.handCallTimer - dt);
+  }
   if (reducedMotion) {
-    povHandLeft.style.transform = 'translate3d(0, 14vh, 0)';
-    povHandRight.style.transform = 'translate3d(0, 14vh, 0)';
+    povHandLeft.style.transform = 'translate3d(0, 58vh, 0)';
+    povHandRight.style.transform = 'translate3d(0, 58vh, 0)';
+    return;
+  }
+
+  // First-person goal celebration hand choreography when RED scores!
+  if (state.goalFreezeTimer > 0 && state.celebrationTeam === 'red' && state.celebrationType > 0) {
+    const wave = Math.sin(elapsed * 10);
+    if (state.celebrationType === 1) {
+      // Knee slide: both hands open wide & pumping low
+      povHandLeft.style.transform = `translate3d(-6vw, ${(6 + wave * 3).toFixed(1)}vh, 0) rotate(-18deg) scale(1.06)`;
+      povHandRight.style.transform = `translate3d(6vw, ${(6 - wave * 3).toFixed(1)}vh, 0) rotate(18deg) scale(1.06)`;
+    } else if (state.celebrationType === 2) {
+      // Fist pump / jump: both hands raised high pumping!
+      povHandLeft.style.transform = `translate3d(-2vw, ${(-8 + wave * 6).toFixed(1)}vh, 0) rotate(10deg) scale(1.1)`;
+      povHandRight.style.transform = `translate3d(2vw, ${(-8 - wave * 6).toFixed(1)}vh, 0) rotate(-10deg) scale(1.1)`;
+    } else if (state.celebrationType === 3) {
+      // Airplane run: arms outstretched wide to the sides
+      povHandLeft.style.transform = `translate3d(-11vw, 10vh, 0) rotate(-28deg) scale(1.04)`;
+      povHandRight.style.transform = `translate3d(11vw, 10vh, 0) rotate(28deg) scale(1.04)`;
+    } else {
+      // Salute / crowd wave: right hand raised high waving
+      povHandLeft.style.transform = `translate3d(0, 54vh, 0)`;
+      povHandRight.style.transform = `translate3d(${(-4 + wave * 4).toFixed(1)}vw, ${(-10 + Math.abs(wave) * 3).toFixed(1)}vh, 0) rotate(${(-12 + wave * 12).toFixed(1)}deg) scale(1.1)`;
+    }
     return;
   }
 
@@ -1247,23 +1274,14 @@ function updatePovHandsOverlay(dt, speedNorm) {
   );
   const run = player.smoothedSpeedNorm;
 
-  const idleBreathY = Math.sin(elapsed * 1.7) * 0.9 * (1 - run);
-  const idleSwayX = Math.cos(elapsed * 1.1) * 0.5 * (1 - run);
   const bankVw = player.camBank * 14;
   const recoil = Math.sin(state.handKickRecoil * Math.PI);
 
-  // Full-range alternating GoPro running arm pump:
-  // When one arm swings forward (+1), it rises naturally into view;
-  // when it swings back (-1), it drops completely out of the bottom of the screen!
   const leftSwing = Math.sin(player.stepPhase);
   const rightSwing = -leftSwing;
 
   const computeHandTransform = (swing, side) => {
-    // side: -1 = left hand, +1 = right hand
-    // Standby / idle: arms hang relaxed at sides, completely below the bottom edge (invisible!)
     const idleDropVh = 58 * (1 - run);
-
-    // Running arc: forward (+1) -> rises naturally into view; backward (-1) -> drops completely off-screen!
     const forwardAmt = Math.max(0, swing);
     const backAmt = Math.max(0, -swing);
 
@@ -1273,11 +1291,9 @@ function updatePovHandsOverlay(dt, speedNorm) {
     const runYVh = (16 - fwdEase * 18 + backEase * 48) * run;
     const totalYVh = idleDropVh + runYVh + recoil * 4.5 * run;
 
-    // Slight inward reach on forward pump, outward sweep on backswing
     const inwardVw = (-side * fwdEase * 3.8 + side * backEase * 3.2) * run;
     const totalXVw = bankVw * run + inwardVw + side * recoil * 2.2 * run;
 
-    // Natural wrist/forearm rotation & perspective scale as arm pumps toward/away from chest lens
     const rotDeg = (side * (-fwdEase * 11 + backEase * 14)) * run + side * recoil * 8 * run;
     const scale = 1.0 + (fwdEase * 0.07 - backEase * 0.14) * run;
 
@@ -1285,7 +1301,20 @@ function updatePovHandsOverlay(dt, speedNorm) {
   };
 
   povHandLeft.style.transform = computeHandTransform(leftSwing, -1);
-  povHandRight.style.transform = computeHandTransform(rightSwing, 1);
+
+  // Calling for the ball: raise right hand high upward with a natural beckoning wave!
+  if (state.handCallTimer > 0) {
+    const t = Math.min(1, state.handCallTimer / 0.25) * Math.min(1, (1.15 - state.handCallTimer) / 0.18);
+    const lift = Math.max(0, Math.min(1, t));
+    const wave = Math.sin(elapsed * 12) * 3.0 * lift;
+    const ry = 58 * (1 - lift) - 10 * lift + Math.abs(wave) * 0.6;
+    const rx = -5 * lift + wave;
+    const rRot = -10 * lift + wave * 2.4;
+    const rScale = 1.0 + 0.08 * lift;
+    povHandRight.style.transform = `translate3d(${rx.toFixed(2)}vw, ${ry.toFixed(2)}vh, 0) rotate(${rRot.toFixed(2)}deg) scale(${rScale.toFixed(3)})`;
+  } else {
+    povHandRight.style.transform = computeHandTransform(rightSwing, 1);
+  }
 }
 
 function updateBall(dt) {
@@ -1326,9 +1355,14 @@ function updateBall(dt) {
       env.northGoal.ripple = 1.0;
       audio.playNetSwish();
       audio.playGoalCheer();
-      showBanner('GOAL', 'White to kick off from center', 2.4);
+      const celebIdx = 1 + Math.floor(Math.random() * 4);
+      const celebNames = ['', 'Knee Slide', 'Fist Pump', 'Airplane Run', 'Crowd Salute'];
+      state.celebrationType = celebIdx;
+      state.celebrationTeam = 'red';
+      teammates.forEach((t) => { if (t.role !== 'gk') t.celebrationMode = celebIdx; });
+      showBanner('GOAL', celebNames[celebIdx], 2.5);
       state.nextKickoffTeam = 'white';
-      state.goalFreezeTimer = 2.6;
+      state.goalFreezeTimer = 2.8;
       ball.vel.multiplyScalar(0.32);
     } else if (ball.pos.z > PITCH.halfL + 0.12 && Math.abs(ball.pos.x) < hw - 0.12 && ball.pos.y < PITCH.goalHeight) {
       state.scoreBlue += 1;
@@ -1336,9 +1370,13 @@ function updateBall(dt) {
       env.southGoal.ripple = 1.0;
       audio.playNetSwish();
       audio.playWhistle(true);
-      showBanner('GOAL CONCEDED', 'Red to kick off from center', 2.2);
+      const celebIdx = 1 + Math.floor(Math.random() * 4);
+      state.celebrationType = celebIdx;
+      state.celebrationTeam = 'white';
+      opponents.forEach((o) => { if (o.role !== 'gk') o.celebrationMode = celebIdx; });
+      showBanner('GOAL CONCEDED', 'Red to kick off from center', 2.4);
       state.nextKickoffTeam = 'red';
-      state.goalFreezeTimer = 2.5;
+      state.goalFreezeTimer = 2.6;
       ball.vel.multiplyScalar(0.32);
     }
   }
@@ -2255,16 +2293,33 @@ function updateCamera(elapsed, dt) {
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
 
-        // Faster smooth tracking when ball is further away, gentler when dribbling right at feet
-        const yawRate = horizDist > 3.0 ? 5.2 : 3.2;
+        // Immediate smooth auto-focus onto the ball whenever not swiping!
+        const yawRate = horizDist > 3.0 ? 8.5 : 5.5;
         player.yaw += diff * Math.min(1, dt * yawRate);
 
         // Keep ball comfortably framed without staring straight into the ground when dribbling
         const dy = (ball.pos.y + 0.35) - 1.62;
         const rawPitch = Math.atan2(dy, Math.max(2.8, horizDist));
-        const targetPitch = THREE.MathUtils.clamp(rawPitch, -0.34, 0.28);
-        player.pitch = THREE.MathUtils.lerp(player.pitch, targetPitch, Math.min(1, dt * 4.2));
+        const targetPitch = THREE.MathUtils.clamp(rawPitch, -0.36, 0.28);
+        player.pitch = THREE.MathUtils.lerp(player.pitch, targetPitch, Math.min(1, dt * 6.5));
       }
+    }
+  }
+
+  let celebY = 0;
+  let celebBank = 0;
+  if (!reducedMotion && state.goalFreezeTimer > 0 && state.celebrationTeam === 'red') {
+    const t = 1 - state.goalFreezeTimer / 2.8;
+    if (state.celebrationType === 1) {
+      // Knee slide: camera drops low smoothly along the grass
+      celebY = -0.68 * Math.sin(Math.min(1, t * 1.35) * Math.PI * 0.5);
+      celebBank = 0.08;
+    } else if (state.celebrationType === 2) {
+      // Fist pump jump: energetic celebratory leap!
+      celebY = Math.max(0, Math.sin(t * Math.PI * 3.0)) * 0.45;
+    } else if (state.celebrationType === 3) {
+      // Airplane glide: banking side to side
+      celebBank = Math.sin(elapsed * 5.0) * 0.14;
     }
   }
 
@@ -2293,9 +2348,9 @@ function updateCamera(elapsed, dt) {
     headerNod = -Math.sin(snapT * Math.PI) * 0.16;
   }
 
-  camera.position.set(player.pos.x + bobX + shakeX, 1.62 + player.jumpY + bobY + shakeY, player.pos.z);
+  camera.position.set(player.pos.x + bobX + shakeX, 1.62 + player.jumpY + celebY + bobY + shakeY, player.pos.z);
 
-  const euler = new THREE.Euler(player.pitch + headerNod, player.yaw, player.camBank, 'YXZ');
+  const euler = new THREE.Euler(player.pitch + headerNod, player.yaw, player.camBank + celebBank, 'YXZ');
   camera.quaternion.setFromEuler(euler);
 }
 

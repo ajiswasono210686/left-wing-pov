@@ -1444,6 +1444,43 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
         abdR = -0.1;
         elbowYawL = 0.28;
         elbowYawR = -0.28;
+      } else if (this.celebrationMode > 0) {
+        // 4 distinct random goal celebrations for AI players!
+        const pulse = Math.sin(st.time * 9.5);
+        if (this.celebrationMode === 1) {
+          // Knee slide: low crouch, arms thrown wide/up
+          lPose = [0.65, 1.55, 0.4];
+          rPose = [0.65, 1.55, 0.4];
+          armL = 1.65;
+          armR = 1.65;
+          abdL = 0.85;
+          abdR = 0.85;
+          elbowL = 0.25;
+          elbowR = 0.25;
+        } else if (this.celebrationMode === 2) {
+          // Fist pump / jump celebration
+          armL = 2.65 + pulse * 0.25;
+          armR = 2.65 - pulse * 0.25;
+          abdL = 0.35;
+          abdR = 0.35;
+          elbowL = 0.45;
+          elbowR = 0.45;
+        } else if (this.celebrationMode === 3) {
+          // Airplane run: arms outstretched horizontally
+          armL = 0.15;
+          armR = 0.15;
+          abdL = 1.42;
+          abdR = 1.42;
+          elbowL = 0.12;
+          elbowR = 0.12;
+        } else {
+          // Crowd salute: right arm raised high waving
+          armR = 2.85 + pulse * 0.18;
+          abdR = 0.3;
+          elbowR = 0.35;
+          armL = 0.45;
+          abdL = 0.45;
+        }
       }
 
       // ---- Torso ----
@@ -1699,9 +1736,9 @@ export function createFirstPersonLimbs(scene) {
       kickAnim = 1.0;
     },
     update(dt, phase, speedNorm, pos, yaw, jumpY = 0) {
-      // Anchor slightly behind eye-line so camera never clips inside thighs when looking down
-      const backX = Math.sin(yaw) * 0.14;
-      const backZ = Math.cos(yaw) * 0.14;
+      // Positioned cleanly so looking down shows knees, white socks, and cleats without cut-off thighs
+      const backX = Math.sin(yaw) * 0.06;
+      const backZ = Math.cos(yaw) * 0.06;
       root.position.set(pos.x + backX, jumpY, pos.z + backZ);
       root.rotation.y = yaw + Math.PI;
 
