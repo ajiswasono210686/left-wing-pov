@@ -1634,11 +1634,91 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
 }
 
 /**
- * First-person POV limb hook (hands are rendered via photographic overlay in index.html).
+ * First-person world-grounded legs & cleats: invisible when looking ahead,
+ * naturally visible on the turf beneath you when looking down!
  */
-export function createFirstPersonLimbs() {
+export function createFirstPersonLimbs(scene) {
+  const root = new THREE.Group();
+
+  const shortsMat = new THREE.MeshStandardMaterial({ color: 0x181a1e, roughness: 0.78 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xc99672, roughness: 0.6 });
+  const sockMat = new THREE.MeshStandardMaterial({ color: 0xf2f4f2, roughness: 0.84 });
+  const cleatMat = new THREE.MeshStandardMaterial({ color: 0xe63522, roughness: 0.4, metalness: 0.1 });
+  const soleMat = new THREE.MeshStandardMaterial({ color: 0xf2f4f6, roughness: 0.55 });
+
+  const makeLeg = (side) => {
+    const hip = new THREE.Group();
+    hip.position.set(side * 0.115, 0.88, 0);
+    root.add(hip);
+
+    const shorts = new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.088, 0.24, 12), shortsMat);
+    shorts.position.y = -0.11;
+    hip.add(shorts);
+
+    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.064, 0.42, 12), skinMat);
+    thigh.position.y = -0.21;
+    hip.add(thigh);
+
+    const knee = new THREE.Group();
+    knee.position.y = -0.42;
+    hip.add(knee);
+
+    const kneeCap = new THREE.Mesh(new THREE.SphereGeometry(0.056, 10, 8), skinMat);
+    knee.add(kneeCap);
+
+    const sock = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.044, 0.38, 12), sockMat);
+    sock.position.y = -0.2;
+    knee.add(sock);
+
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.072, 0.25), cleatMat);
+    boot.position.set(0, -0.415, 0.06);
+    knee.add(boot);
+
+    const toe = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), cleatMat);
+    toe.scale.set(0.96, 0.68, 1.25);
+    toe.position.set(0, -0.422, 0.175);
+    knee.add(toe);
+
+    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.108, 0.015, 0.27), soleMat);
+    sole.position.set(0, -0.455, 0.07);
+    knee.add(sole);
+
+    return { hip, knee };
+  };
+
+  const leftLeg = makeLeg(-1);
+  const rightLeg = makeLeg(1);
+
+  scene.add(root);
+
+  let kickAnim = 0;
+
   return {
-    triggerKick() {},
-    update() {},
+    root,
+    triggerKick() {
+      kickAnim = 1.0;
+    },
+    update(dt, phase, speedNorm, pos, yaw, jumpY = 0) {
+      // Anchor slightly behind eye-line so camera never clips inside thighs when looking down
+      const backX = Math.sin(yaw) * 0.14;
+      const backZ = Math.cos(yaw) * 0.14;
+      root.position.set(pos.x + backX, jumpY, pos.z + backZ);
+      root.rotation.y = yaw + Math.PI;
+
+      const stride = Math.sin(phase) * speedNorm * 0.65;
+      leftLeg.hip.rotation.x = stride;
+      leftLeg.knee.rotation.x = Math.max(0.05, -stride * 0.9 + speedNorm * 0.14);
+
+      if (kickAnim > 0) {
+        kickAnim = Math.max(0, kickAnim - dt * 3.8);
+        const t = 1 - kickAnim;
+        const swing = t < 0.35 ? (t / 0.35) * 0.55 : 0.55 - ((t - 0.35) / 0.65) * 1.45;
+        rightLeg.hip.rotation.x = swing;
+        rightLeg.knee.rotation.x = Math.max(0.05, swing * 0.75);
+      } else {
+        rightLeg.hip.rotation.x = -stride;
+        rightLeg.knee.rotation.x = Math.max(0.05, stride * 0.9 + speedNorm * 0.14);
+      }
+    },
   };
 }

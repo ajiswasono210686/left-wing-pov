@@ -93,7 +93,7 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = false; // Crisp contact shadows active; dynamic shadow map toggled in High quality
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.96; // Richer darker overcast contrast in low/smooth graphics mode
+renderer.toneMappingExposure = 0.78; // Darker natural contrast in low/smooth graphics mode
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
@@ -102,7 +102,7 @@ const scene = new THREE.Scene();
 const pmremGenerator = new THREE.PMREMGenerator(renderer);
 const envRoom = new RoomEnvironment();
 scene.environment = pmremGenerator.fromScene(envRoom, 0.04).texture;
-scene.environmentIntensity = 0.24; // Balanced darker tone in smooth mode (raised to 0.42 in High)
+scene.environmentIntensity = 0.14; // Calmer darker tone in smooth mode (raised to 0.42 in High)
 envRoom.dispose();
 pmremGenerator.dispose();
 
@@ -112,8 +112,9 @@ const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.
 scene.add(camera);
 
 const env = buildEnvironment(scene);
+env.setGraphicsLighting(false);
 const post = createPostProcessor(renderer, scene, camera);
-const povLimbs = createFirstPersonLimbs(camera);
+const povLimbs = createFirstPersonLimbs(scene);
 const audio = new MatchAudio();
 
 // --- Match Ball (Slightly smaller realistic regulation scale) ---
@@ -148,7 +149,7 @@ ballShadow.position.y = 0.03;
 scene.add(ballShadow);
 
 const ball = {
-  pos: new THREE.Vector3(-17.8, BALL_RADIUS, -21.2),
+  pos: new THREE.Vector3(0, BALL_RADIUS, 0),
   vel: new THREE.Vector3(),
   spin: new THREE.Vector3(), // Y component = lateral curl (Magnus effect)
   lastTouchTeam: 'red',
@@ -158,37 +159,42 @@ const ball = {
   userCalledPass: false,
 };
 
+function isBallHeldByGK() {
+  return Boolean(ball.carrier && ball.carrier !== 'player' && ball.carrier.role === 'gk');
+}
+
 // --- Players (Authentic 11v11 composition facing north goal) ---
 const teammates = [];
 const opponents = [];
 let awayGK = null;
 
 function spawnTeam() {
+  // Authentic 11v11 kickoff layout: Red in south half (z >= 1.2), White in north half (z <= -9.8)
   const redLayout = [
-    { number: 9, role: 'st', x: -2.0, z: -34.0 },   // Striker making run near penalty spot
-    { number: 7, role: 'rw', x: 16.5, z: -29.0 },  // Right winger
-    { number: 10, role: 'cam', x: -4.5, z: -24.5 },// CAM supporting centrally
-    { number: 8, role: 'cm', x: 6.5, z: -18.0 },   // Central mid
-    { number: 3, role: 'lb', x: -24.0, z: -8.0 },  // Overlapping left back
-    { number: 4, role: 'cb', x: -7.0, z: 6.0 },
-    { number: 5, role: 'cb', x: 8.5, z: 6.5 },
-    { number: 2, role: 'rb', x: 22.0, z: -2.0 },
-    { number: 6, role: 'cdm', x: 1.0, z: -9.5 },
+    { number: 9, role: 'st', x: 1.8, z: 1.4 },     // Striker beside center spot
+    { number: 7, role: 'rw', x: 18.0, z: 2.2 },    // Right winger on halfway line
+    { number: 10, role: 'cam', x: -3.5, z: 10.5 }, // CAM behind center circle
+    { number: 8, role: 'cm', x: 7.5, z: 12.5 },    // Central mid
+    { number: 6, role: 'cdm', x: 0.5, z: 18.5 },   // Holding mid
+    { number: 3, role: 'lb', x: -22.0, z: 24.0 },  // Left back
+    { number: 4, role: 'cb', x: -7.0, z: 28.5 },
+    { number: 5, role: 'cb', x: 7.5, z: 28.5 },
+    { number: 2, role: 'rb', x: 22.0, z: 24.0 },
     { number: 1, role: 'gk', x: 0.0, z: 49.0 },
   ];
 
   const whiteLayout = [
-    { number: 1, role: 'gk', x: 0.0, z: -50.2 },   // Away GK in dark/neon-lime kit with yellow boots
-    { number: 2, role: 'rb', x: -13.2, z: -31.0 }, // Right-back closing down our Left Wing
-    { number: 4, role: 'cb', x: -4.8, z: -37.2 },
-    { number: 5, role: 'cb', x: 4.5, z: -36.5 },
-    { number: 3, role: 'lb', x: 14.5, z: -33.0 },
-    { number: 6, role: 'cdm', x: -6.2, z: -28.0 },
-    { number: 8, role: 'cm', x: 5.5, z: -25.0 },
-    { number: 11, role: 'lw', x: 17.5, z: -18.5 },
-    { number: 7, role: 'rw', x: -15.0, z: -14.0 },
-    { number: 10, role: 'cam', x: 1.2, z: -14.0 },
-    { number: 9, role: 'st', x: -1.5, z: -4.0 },
+    { number: 1, role: 'gk', x: 0.0, z: -50.2 },   // Away GK
+    { number: 2, role: 'rb', x: -18.5, z: -30.0 }, // Right back
+    { number: 4, role: 'cb', x: -6.5, z: -34.0 },
+    { number: 5, role: 'cb', x: 6.5, z: -34.0 },
+    { number: 3, role: 'lb', x: 18.5, z: -30.0 },
+    { number: 6, role: 'cdm', x: -5.5, z: -21.5 },
+    { number: 8, role: 'cm', x: 6.0, z: -21.5 },
+    { number: 11, role: 'lw', x: 18.0, z: -12.0 },
+    { number: 7, role: 'rw', x: -18.0, z: -12.0 },
+    { number: 10, role: 'cam', x: 1.5, z: -14.5 },
+    { number: 9, role: 'st', x: -0.5, z: -10.2 },  // Outside center circle
   ];
 
   redLayout.forEach((p) => {
@@ -209,12 +215,12 @@ function spawnTeam() {
 
 spawnTeam();
 
-// --- Player State (You: Left Wing #11) ---
+// --- Player State (You: Left Wing #11 starting at center circle kickoff) ---
 const player = {
-  pos: new THREE.Vector3(-19.2, 0, -19.5),
+  pos: new THREE.Vector3(-1.3, 0, 1.4),
   vel: new THREE.Vector3(),
-  yaw: -0.44,   // Angled diagonally across toward the north goal & penalty box
-  pitch: -0.11, // Slight downward GoPro pitch showing both ball and goal/buildings
+  yaw: -0.18,   // Facing center spot and attacking north goal
+  pitch: -0.14, // Slight downward GoPro pitch showing center ball and pitch ahead
   stamina: 1.0,
   stepPhase: 0,
   lastStepSign: 1,
@@ -297,10 +303,11 @@ function resetPlayPositions(resetScore = false) {
     clockEl.textContent = '00:00';
   }
 
-  player.pos.set(-19.2, 0, -19.5);
+  // Kickoff / reset cleanly from the center spot
+  player.pos.set(-1.3, 0, 1.4);
   player.vel.set(0, 0, 0);
-  player.yaw = -0.44;
-  player.pitch = -0.11;
+  player.yaw = -0.18;
+  player.pitch = -0.14;
   player.stamina = 1.0;
   player.cutInTimer = 0;
   player.jumpY = 0;
@@ -310,7 +317,7 @@ function resetPlayPositions(resetScore = false) {
   player.headerSnapTimer = 0;
   player.camBank = 0;
 
-  ball.pos.set(-17.8, BALL_RADIUS, -21.2);
+  ball.pos.set(0, BALL_RADIUS, 0);
   ball.vel.set(0, 0, 0);
   ball.spin.set(0, 0, 0);
   ball.shotCooldown = 0.25;
@@ -448,6 +455,7 @@ function tryConnectPlayerHeader() {
 }
 
 function triggerHeader(powerNorm = 0.72) {
+  if (isBallHeldByGK()) return;
   if (player.headerCooldown > 0 && player.jumpY <= 0.02) return;
   const p = Math.max(0.3, Math.min(1.0, powerNorm));
   player.headerPower = p;
@@ -464,6 +472,7 @@ function triggerHeader(powerNorm = 0.72) {
 }
 
 function triggerShot(powerNorm) {
+  if (isBallHeldByGK()) return;
   const dist = getBallDistance();
   if (dist > 3.2) return;
 
@@ -497,6 +506,7 @@ function triggerShot(powerNorm) {
 }
 
 function triggerPass(powerNorm = 0.55, isLofted = false) {
+  if (isBallHeldByGK()) return;
   // If user doesn't have the ball, calling Pass signals Red teammates to pass back to you!
   if (getBallDistance() > 3.2) {
     ball.userCalledPass = true;
@@ -554,6 +564,7 @@ function triggerPass(powerNorm = 0.55, isLofted = false) {
 }
 
 function triggerCross(powerNorm = 0.65, isLofted = false) {
+  if (isBallHeldByGK()) return;
   if (getBallDistance() > 3.1) return;
   const p = Math.max(0.2, Math.min(1.0, powerNorm));
   const targetX = -5.0 + p * 18.0;
@@ -623,9 +634,10 @@ function applyGraphicsQuality(quality) {
   renderer.setPixelRatio(isHigh ? Math.min(window.devicePixelRatio || 1, 1.5) : 1);
   renderer.shadowMap.enabled = isHigh;
   renderer.shadowMap.needsUpdate = true;
-  // Slightly darker exposure & calmer IBL in Smooth mode so the pitch never looks washed out without shadows
-  renderer.toneMappingExposure = isHigh ? 1.18 : 0.96;
-  scene.environmentIntensity = isHigh ? 0.42 : 0.24;
+  // Darker exposure & dimmer lights in Smooth mode so the pitch looks rich and never washed out
+  renderer.toneMappingExposure = isHigh ? 1.18 : 0.78;
+  scene.environmentIntensity = isHigh ? 0.42 : 0.14;
+  env.setGraphicsLighting(isHigh);
   if (btnGfxSmooth && btnGfxHigh) {
     btnGfxSmooth.classList.toggle('is-active', !isHigh);
     btnGfxSmooth.setAttribute('aria-pressed', String(!isHigh));
@@ -825,7 +837,7 @@ window.addEventListener('mousemove', (e) => {
       player.manualLookTimer = 1.1;
     }
     player.yaw -= e.movementX * sens;
-    player.pitch = THREE.MathUtils.clamp(player.pitch - e.movementY * sens, -0.78, 0.52);
+    player.pitch = THREE.MathUtils.clamp(player.pitch - e.movementY * sens, -1.18, 0.52);
   } else if (draggingLook) {
     const dx = e.clientX - lastPointerX;
     const dy = e.clientY - lastPointerY;
@@ -839,7 +851,7 @@ window.addEventListener('mousemove', (e) => {
       player.manualLookTimer = 1.1;
     }
     player.yaw -= dx * sens * 1.8;
-    player.pitch = THREE.MathUtils.clamp(player.pitch - dy * sens * 1.5, -0.78, 0.52);
+    player.pitch = THREE.MathUtils.clamp(player.pitch - dy * sens * 1.5, -1.18, 0.52);
   }
 });
 
@@ -868,7 +880,7 @@ canvas.addEventListener('touchmove', (e) => {
       const dy = state.isRotatedLandscape ? -rawDx : rawDy;
       const touchSens = 0.0052;
       player.yaw -= dx * touchSens;
-      player.pitch = THREE.MathUtils.clamp(player.pitch - dy * touchSens * 0.72, -0.78, 0.52);
+      player.pitch = THREE.MathUtils.clamp(player.pitch - dy * touchSens * 0.72, -1.18, 0.52);
       player.manualLookTimer = 1.1;
       break;
     }
@@ -1162,8 +1174,8 @@ function updatePlayer(dt) {
   staminaFill.style.width = `${stamPct}%`;
   staminaBarRole.setAttribute('aria-valuenow', String(stamPct));
 
-  // Dribble interaction when near ball
-  if (ball.shotCooldown <= 0 && ball.pos.y < 1.15) {
+  // Dribble interaction when near ball (cannot steal ball while held by any goalkeeper!)
+  if (!isBallHeldByGK() && ball.shotCooldown <= 0 && ball.pos.y < 1.15) {
     const d = getBallDistance();
     if (d < 1.95) {
       const lead = sprinting ? 1.65 : 1.25;
@@ -1180,7 +1192,7 @@ function updatePlayer(dt) {
     }
   }
 
-  povLimbs.update(dt, player.stepPhase, reducedMotion ? 0 : speedNorm, Math.max(0, -player.pitch * 2.2));
+  povLimbs.update(dt, player.stepPhase, reducedMotion ? 0 : speedNorm, player.pos, player.yaw, player.jumpY);
   updatePovHandsOverlay(dt, speedNorm);
 }
 
@@ -1670,8 +1682,9 @@ function updateAI(dt) {
       return;
     }
 
-    // Check if this Red teammate takes possession of a loose / passed ball
+    // Check if this Red teammate takes possession of a loose / passed ball (never steal from a GK!)
     if (
+      !isBallHeldByGK() &&
       ball.aiTouchLock <= 0 &&
       ball.carrier !== 'player' &&
       ball.carrier !== t &&
@@ -1774,8 +1787,8 @@ function updateAI(dt) {
     let tz = t.homeZ + waveZ;
     let maxS = 5.2;
 
-    // Closest teammate chases loose/opponent ball actively
-    if (t === closestRed && ball.carrier !== 'player' && (!ball.carrier || ball.carrier.team === 'white')) {
+    // Closest teammate chases loose/opponent ball actively (stays back when a GK holds the ball!)
+    if (!isBallHeldByGK() && t === closestRed && ball.carrier !== 'player' && (!ball.carrier || ball.carrier.team === 'white')) {
       tx = ball.pos.x;
       tz = ball.pos.z;
       maxS = 6.6;
@@ -1925,8 +1938,9 @@ function updateAI(dt) {
       return;
     }
 
-    // Opponent wins/controls loose ball or intercepts
+    // Opponent wins/controls loose ball or intercepts (never steal from a GK!)
     if (
+      !isBallHeldByGK() &&
       ball.aiTouchLock <= 0 &&
       ball.carrier !== o &&
       distBall < 1.18 &&
@@ -2025,7 +2039,7 @@ function updateAI(dt) {
     let tz = o.homeZ + waveZ;
     let speedLimit = 4.9;
 
-    if (o === closestWhite && (!ball.carrier || ball.carrier === 'player' || ball.carrier.team === 'red')) {
+    if (!isBallHeldByGK() && o === closestWhite && (!ball.carrier || ball.carrier === 'player' || ball.carrier.team === 'red')) {
       // Closest defender actively closes down the ball
       tx = ball.pos.x * 0.94;
       tz = ball.pos.z - 1.5;
@@ -2223,6 +2237,7 @@ function animate(nowMs = performance.now()) {
     // Gentle idle animation on title / pause screen so the world stays alive
     ballMesh.position.copy(ball.pos);
     ballShadow.position.set(ball.pos.x, 0.03, ball.pos.z);
+    povLimbs.update(dt, 0, 0, player.pos, player.yaw, 0);
     teammates.forEach((t) => t.updateAnimation(dt, 0.25, ball.pos));
     opponents.forEach((o) => o.updateAnimation(dt, 0.25, ball.pos));
   }

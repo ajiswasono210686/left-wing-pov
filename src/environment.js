@@ -538,6 +538,11 @@ export function buildEnvironment(scene) {
     sky,
     northGoal,
     southGoal,
+    setGraphicsLighting(isHigh) {
+      hemi.intensity = isHigh ? 1.75 : 1.1;
+      sun.intensity = isHigh ? 1.55 : 0.98;
+      fill.intensity = isHigh ? 0.85 : 0.42;
+    },
     update(dt, elapsed) {
       sky.material.uniforms.uTime.value = elapsed;
 
