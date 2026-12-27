@@ -396,9 +396,9 @@ function resetPlayPositions(resetScore = false, kickoffTeam = 'red') {
 function startCharge(action, isLofted = false) {
   if (state.mode !== 'playing') return;
   if (action === 'pass' && getBallDistance() > 3.1) {
-    // When away from the ball, Pass calls for the ball with a high raised right hand (no text popup!)
+    // When away from the ball, Pass calls for the ball with 1 clean raised right-hand wave!
     ball.userCalledPass = true;
-    state.handCallTimer = 1.35;
+    state.handCallTimer = 0.85;
     return;
   }
   state.chargeAction = action;
@@ -548,7 +548,7 @@ function triggerPass(powerNorm = 0.55, isLofted = false) {
   // If user doesn't have the ball, calling Pass raises right hand and signals Red teammates!
   if (getBallDistance() > 3.2) {
     ball.userCalledPass = true;
-    state.handCallTimer = 1.35;
+    state.handCallTimer = 0.85;
     return;
   }
   // Contextual cushioned header pass when ball is airborne
@@ -1320,14 +1320,15 @@ function updatePovHandsOverlay(dt, speedNorm) {
 
   povHandLeft.style.transform = computeHandTransform(leftSwing, -1);
 
-  // Calling for the ball: raise right hand clearly high into the upper-right view with a beckoning wave!
+  // Calling for the ball: raise right hand high and perform exactly ONE clean wave!
   if (state.handCallTimer > 0) {
-    const t = Math.min(1, state.handCallTimer / 0.28) * Math.min(1, (1.35 - state.handCallTimer) / 0.16);
-    const lift = Math.max(0, Math.min(1, t));
-    const wave = Math.sin(elapsed * 12) * 3.2 * lift;
-    const ry = 58 * (1 - lift) - 32 * lift + Math.abs(wave) * 0.5;
-    const rx = -8 * lift + wave;
-    const rRot = -16 * lift + wave * 2.2;
+    const dur = 0.85;
+    const p = Math.max(0, Math.min(1, 1 - state.handCallTimer / dur));
+    const lift = Math.sin(p * Math.PI); // Smooth 0 -> 1 -> 0 single raise & lower
+    const singleWave = Math.sin(p * Math.PI * 2) * lift; // Exactly 1 side-to-side wave!
+    const ry = 58 * (1 - lift) - 32 * lift;
+    const rx = -8 * lift + singleWave * 3.8;
+    const rRot = -14 * lift + singleWave * 11;
     const rScale = 1.0 + 0.14 * lift;
     povHandRight.style.transform = `translate3d(${rx.toFixed(2)}vw, ${ry.toFixed(2)}vh, 0) rotate(${rRot.toFixed(2)}deg) scale(${rScale.toFixed(3)})`;
   } else {
@@ -1664,6 +1665,25 @@ function aiKickBall(kicker, targetX, targetZ, speed, loft = 1.2, spinY = 0) {
   audio.playKick(Math.min(0.85, speed / 26));
 }
 
+/**
+ * Distance-scaled AI pass: pass power scales directly with target distance,
+ * and flat (mendatar) vs lofted (lambung) trajectory is chosen randomly!
+ */
+function aiPassTo(kicker, targetX, targetZ, forceLoft = null) {
+  const d = Math.hypot(targetX - ball.pos.x, targetZ - ball.pos.z);
+  const isLofted = forceLoft !== null ? forceLoft : (d > 7 && Math.random() < 0.45);
+  if (isLofted) {
+    const speed = THREE.MathUtils.clamp(10.5 + d * 0.42, 12.5, 31.5);
+    const loft = THREE.MathUtils.clamp(4.4 + d * 0.14, 5.0, 10.2);
+    const spinY = (kicker.root.position.x < targetX ? 1 : -1) * Math.min(2.4, d * 0.06);
+    aiKickBall(kicker, targetX, targetZ, speed, loft, spinY);
+  } else {
+    const speed = THREE.MathUtils.clamp(9.2 + d * 0.45, 10.0, 29.0);
+    const loft = 0.25 + Math.min(0.48, d * 0.012);
+    aiKickBall(kicker, targetX, targetZ, speed, loft, 0);
+  }
+}
+
 function aiHeadBall(headerRig, targetX, targetZ, speed, loft = 1.4, spinY = 0) {
   const dx = targetX - ball.pos.x;
   const dz = targetZ - ball.pos.z;
@@ -1876,32 +1896,24 @@ function updateAI(dt) {
       const readyToPass = t.passHoldTimer <= 0 || ball.userCalledPass;
 
       if (readyToPass) {
-        // 1. Shoot on goal: mix of placed finesse shots (soft) & power blasts (hard)!
+        // 1. Shoot on goal with fully randomized shot power & arc!
         if (!ball.userCalledPass && t.root.position.z < -30 && Math.abs(t.root.position.x) < 17) {
-          const aimCorner = (Math.random() > 0.5 ? 1 : -1) * (1.6 + Math.random() * 1.6);
-          const isPowerShot = Math.random() < 0.52;
-          const sSpeed = isPowerShot ? 24 + Math.random() * 8 : 15 + Math.random() * 5;
-          const sLoft = isPowerShot ? 2.8 + Math.random() * 2.2 : 1.1 + Math.random() * 1.3;
-          aiKickBall(t, aimCorner, -PITCH.halfL - 1.5, sSpeed, sLoft, aimCorner * (isPowerShot ? -0.9 : -1.5));
+          const aimCorner = (Math.random() > 0.5 ? 1 : -1) * (1.5 + Math.random() * 1.7);
+          const sSpeed = 13.5 + Math.random() * 19.5; // Random soft placement to rocket blast
+          const sLoft = 0.8 + Math.random() * 4.2;
+          aiKickBall(t, aimCorner, -PITCH.halfL - 1.5, sSpeed, sLoft, aimCorner * -(0.7 + Math.random() * 1.0));
         } else {
-          // 2. Varied ground/lofted soft/hard pass to user or teammates!
+          // 2. Distance-scaled pass (randomly flat or lofted) to user or teammates!
           const distToUser = Math.hypot(player.pos.x - t.root.position.x, player.pos.z - t.root.position.z);
           if (ball.userCalledPass || (distToUser > 5 && distToUser < 64 && Math.random() < 0.52)) {
             const leadX = player.pos.x + player.vel.x * 0.48;
             const leadZ = player.pos.z + player.vel.z * 0.48;
-            const isLofted = distToUser > 24 || (distToUser > 11 && Math.random() < 0.35);
-            const isHard = Math.random() < 0.5;
-            const passSpeed = isLofted
-              ? THREE.MathUtils.clamp((isHard ? 21 : 15) + distToUser * 0.25, 16, 31)
-              : THREE.MathUtils.clamp((isHard ? 16 : 10) + distToUser * 0.3, 11, 25);
-            const passLoft = isLofted ? (isHard ? 7.8 : 5.6) : (isHard ? 0.55 : 0.3);
-            aiKickBall(t, leadX, leadZ, passSpeed, passLoft, isLofted ? 2.0 : 0);
+            aiPassTo(t, leadX, leadZ);
             ball.userCalledPass = false;
           } else if (Math.abs(t.root.position.x) > 15 && t.root.position.z < -18 && Math.random() < 0.55) {
             const crossX = (Math.random() - 0.5) * 12;
             const crossZ = -42 - Math.random() * 4;
-            const isLoftCross = Math.random() < 0.6;
-            aiKickBall(t, crossX, crossZ, isLoftCross ? 21 + Math.random() * 7 : 18 + Math.random() * 7, isLoftCross ? 6.8 + Math.random() * 2.8 : 0.7, t.root.position.x > 0 ? -3.0 : 3.0);
+            aiPassTo(t, crossX, crossZ);
           } else {
             const candidates = teammates.filter(
               (other) => other !== t && other.role !== 'gk' &&
@@ -1910,15 +1922,10 @@ function updateAI(dt) {
             candidates.sort((a, b) => a.root.position.z - b.root.position.z);
             const target = candidates[Math.floor(Math.random() * Math.min(4, candidates.length))];
             if (target) {
-              const d = Math.hypot(target.root.position.x - t.root.position.x, target.root.position.z - t.root.position.z);
-              const isLoft = d > 24 || (d > 14 && Math.random() < 0.3);
-              const isHard = Math.random() < 0.5;
-              aiKickBall(
+              aiPassTo(
                 t,
                 target.root.position.x + target.vx * 0.4,
-                target.root.position.z + target.vz * 0.4 - 2.0,
-                isLoft ? THREE.MathUtils.clamp((isHard ? 21 : 15) + d * 0.25, 16, 31) : THREE.MathUtils.clamp((isHard ? 15 : 10) + d * 0.32, 11, 25),
-                isLoft ? (isHard ? 7.6 : 5.4) : 0.45
+                target.root.position.z + target.vz * 0.4 - 2.0
               );
             }
           }
@@ -2178,30 +2185,20 @@ function updateAI(dt) {
       const inShootingZone = o.root.position.z > 28 && Math.abs(o.root.position.x) < 18.5;
       const inCrossingZone = o.root.position.z > 29 && Math.abs(o.root.position.x) >= 15.5;
 
-      // 1. Shoot on South Goal: mix of placed soft shots & hard power strikes!
+      // 1. Shoot on South Goal with fully randomized shot power & arc!
       if (inShootingZone && (o.passHoldTimer <= 0.12 || o.root.position.z > 35.5)) {
         const cornerSign = o.root.position.x > 0 ? -1 : 1;
-        const aimCorner = (Math.random() < 0.7 ? cornerSign : -cornerSign) * (1.65 + Math.random() * 1.55);
-        const isPowerShot = Math.random() < 0.52;
-        const shotSpeed = isPowerShot ? 24.5 + Math.random() * 7.5 : 15.5 + Math.random() * 5.0;
-        const shotLoft = isPowerShot ? 2.6 + Math.random() * 2.2 : 1.1 + Math.random() * 1.3;
-        aiKickBall(o, aimCorner, PITCH.halfL + 1.8, shotSpeed, shotLoft, aimCorner * (isPowerShot ? -0.9 : -1.4));
+        const aimCorner = (Math.random() < 0.7 ? cornerSign : -cornerSign) * (1.55 + Math.random() * 1.65);
+        const shotSpeed = 13.5 + Math.random() * 19.5; // Random soft placement to rocket blast
+        const shotLoft = 0.8 + Math.random() * 4.2;
+        aiKickBall(o, aimCorner, PITCH.halfL + 1.8, shotSpeed, shotLoft, aimCorner * -(0.7 + Math.random() * 1.0));
       } else if (inCrossingZone && o.passHoldTimer <= 0) {
-        // 2. Whip either a high lofted cross or a low driven flat cross!
+        // 2. Distance-scaled cross (randomly flat or lofted) into Red's penalty box!
         const crossX = (Math.random() - 0.5) * 11.5;
         const crossZ = 42.5 + Math.random() * 3.5;
-        const cd = Math.hypot(crossX - o.root.position.x, crossZ - o.root.position.z);
-        const isLoftCross = Math.random() < 0.6;
-        aiKickBall(
-          o,
-          crossX,
-          crossZ,
-          THREE.MathUtils.clamp((isLoftCross ? 16 : 18) + cd * 0.3, 17, 29),
-          isLoftCross ? 6.8 + Math.random() * 2.8 : 0.65,
-          o.root.position.x > 0 ? -3.0 : 3.0
-        );
+        aiPassTo(o, crossX, crossZ);
       } else if (o.passHoldTimer <= 0) {
-        // 3. Varied soft/hard ground & lofted progressive passes to White teammates
+        // 3. Distance-scaled progressive pass (randomly flat or lofted) to White teammates
         const mates = opponents.filter(
           (m) => m !== o && m.role !== 'gk' &&
             m.root.position.z > o.root.position.z + 2.5 &&
@@ -2210,15 +2207,10 @@ function updateAI(dt) {
         if (mates.length > 0) {
           mates.sort((a, b) => b.root.position.z - a.root.position.z);
           const target = mates[Math.floor(Math.random() * Math.min(3, mates.length))];
-          const md = Math.hypot(target.root.position.x - o.root.position.x, target.root.position.z - o.root.position.z);
-          const isLoft = md > 24 || (md > 14 && Math.random() < 0.32);
-          const isHard = Math.random() < 0.5;
-          aiKickBall(
+          aiPassTo(
             o,
             target.root.position.x + target.vx * 0.4,
-            target.root.position.z + target.vz * 0.4 + 2.4,
-            isLoft ? THREE.MathUtils.clamp((isHard ? 21 : 15) + md * 0.25, 16, 31) : THREE.MathUtils.clamp((isHard ? 15 : 10) + md * 0.34, 11, 25),
-            isLoft ? (isHard ? 7.6 : 5.4) : 0.45
+            target.root.position.z + target.vz * 0.4 + 2.4
           );
         } else {
           o.passHoldTimer = 0.5;
