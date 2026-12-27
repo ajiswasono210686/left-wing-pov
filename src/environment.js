@@ -105,7 +105,7 @@ function createOvercastSky() {
  * Instanced 3D tapered grass blade tufts (alpha-cutout blades so zero dark rectangles appear).
  */
 function createGrassTufts() {
-  const count = 2400;
+  const count = 900;
   const bladeTex = createGrassBladeTexture();
   const bladeGeo = new THREE.PlaneGeometry(0.28, 0.16);
   bladeGeo.translate(0, 0.075, 0);
@@ -481,7 +481,7 @@ export function buildEnvironment(scene) {
   const sun = new THREE.DirectionalLight(0xfffdf6, 1.55);
   sun.position.set(36, 62, -48);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.camera.near = 10;
   sun.shadow.camera.far = 175;
   const sc = 62;

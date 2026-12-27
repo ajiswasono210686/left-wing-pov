@@ -28,7 +28,7 @@
       <img id="pov-hand-right" class="pov-hand pov-hand-right" src="/pov-hand-right.png" width="757" height="839" alt="" />
     </div>
 
-    <!-- HUD shown during active play -->
+    <!-- Clean Top HUD: Scoreboard top-left, single Settings/Menu button top-right -->
     <header class="hud-top" id="hud-top" hidden>
       <section class="scoreboard" aria-label="Match score and clock">
         <div class="team-chip">
@@ -45,24 +45,12 @@
         <time id="match-clock" class="clock" aria-live="off">00:00</time>
       </section>
 
-      <nav class="hud-actions" aria-label="Game controls">
-        <button type="button" id="btn-landscape" class="hud-btn" aria-pressed="false" title="Toggle Landscape view">
-          Landscape
-        </button>
-        <button type="button" id="btn-touch" class="hud-btn" aria-pressed="true" title="Toggle on-screen buttons">
-          Buttons On
-        </button>
-        <button type="button" id="btn-cam" class="hud-btn" aria-pressed="false" title="Toggle GoPro pure view (C)">
-          GoPro View
-        </button>
-        <button type="button" id="btn-sound" class="hud-btn" aria-pressed="true" aria-label="Mute or unmute sound">
-          Sound On
-        </button>
-        <button type="button" id="btn-reset" class="hud-btn" title="Reset kickoff (R)">
-          Reset
-        </button>
-        <button type="button" id="btn-pause" class="hud-btn" aria-label="Pause match">
-          Pause
+      <nav class="hud-actions" aria-label="Game menu">
+        <button type="button" id="btn-menu" class="hud-menu-btn" aria-label="Open settings and menu" title="Menu & Settings">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
         </button>
       </nav>
     </header>
@@ -70,13 +58,13 @@
     <!-- Subtle reticle dot -->
     <div id="reticle" class="reticle" aria-hidden="true" hidden></div>
 
-    <!-- Transient match event banner (GOAL / SAVED / OUT / ASSIST) -->
+    <!-- Transient match event banner (GOAL / SAVED / THROW-IN / GOAL KICK) -->
     <div id="event-banner" class="event-banner" role="status" aria-live="polite" hidden>
       <strong id="event-title">GOAL</strong>
       <span id="event-sub">Left Wing Curl</span>
     </div>
 
-    <!-- Bottom meters & minimal key hints -->
+    <!-- Clean Bottom Meters (no keyboard guide clutter) -->
     <div id="hud-bottom" class="hud-bottom" hidden>
       <div class="meters">
         <div class="meter-row" id="power-wrap" hidden>
@@ -92,20 +80,9 @@
           </div>
         </div>
       </div>
-
-      <p class="key-hint" id="key-hint">
-        <kbd>WASD</kbd> Move
-        <kbd>Shift</kbd> Sprint
-        <kbd>Hold LMB / Space</kbd> Shoot
-        <kbd>Hold E</kbd> Pass
-        <kbd>Hold Q</kbd> Cross
-        <kbd>H</kbd> Head / Jump
-        <kbd>F</kbd> Cut In
-        <kbd>C</kbd> GoPro
-      </p>
     </div>
 
-    <!-- Touch controls for mobile / tablet -->
+    <!-- On-screen Touch Controls: Left Joystick + Radial Circular Right Action Cluster -->
     <div id="touch-controls" class="touch-controls" hidden>
       <div class="touch-stick-zone" id="touch-move-zone" aria-label="Movement joystick">
         <div class="touch-stick-base">
@@ -113,47 +90,60 @@
         </div>
       </div>
 
-      <div class="touch-actions">
-        <button type="button" id="touch-sprint" class="touch-btn">Sprint</button>
-        <button type="button" id="touch-head" class="touch-btn touch-btn-head">Head</button>
-        <button type="button" id="touch-pass" class="touch-btn">Pass / Call</button>
-        <button type="button" id="touch-cross" class="touch-btn">Cross</button>
-        <button type="button" id="touch-shoot" class="touch-btn touch-btn-primary">Shoot</button>
+      <div class="touch-radial-cluster" aria-label="Action buttons">
+        <button type="button" id="touch-shoot" class="radial-btn radial-shoot">SHOOT</button>
+        <button type="button" id="touch-pass" class="radial-btn radial-small radial-pass">PASS</button>
+        <button type="button" id="touch-cross" class="radial-btn radial-small radial-cross">CROSS</button>
+        <button type="button" id="touch-head" class="radial-btn radial-small radial-head">HEAD</button>
+        <button type="button" id="touch-sprint" class="radial-btn radial-small radial-sprint">SPRINT</button>
       </div>
     </div>
 
-    <!-- Start / Pause overlay -->
+    <!-- Start / Settings & Pause Menu Overlay -->
     <section id="overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="overlay-title">
       <div class="overlay-inner">
         <h1 id="overlay-title" class="overlay-title">Left Wing POV</h1>
         <p id="overlay-desc" class="overlay-desc">
-          First-person 11v11 grass pitch match from the left touchline. Dribble wide, cut inside, cross, leap for headers, or curl into the far corner.
+          First-person 11v11 grass pitch match from the left touchline.
         </p>
-        <div class="overlay-controls-list">
-          <span><kbd>WASD</kbd> Run</span>
-          <span><kbd>Shift</kbd> Sprint</span>
-          <span><kbd>Swipe / Mouse</kbd> Look</span>
-          <span><kbd>Click / Space</kbd> Shoot</span>
-          <span><kbd>E</kbd> Pass</span>
-          <span><kbd>Q</kbd> Cross</span>
-          <span><kbd>H</kbd> Header</span>
-          <span><kbd>F</kbd> Stepover</span>
-        </div>
-        <div class="view-mode-row" role="group" aria-label="Screen orientation mode">
-          <span class="view-mode-label">Tampilan Layar</span>
-          <div class="view-mode-group">
-            <button type="button" id="btn-mode-auto" class="mode-btn is-active" aria-pressed="true">
-              Auto
-            </button>
-            <button type="button" id="btn-mode-landscape" class="mode-btn" aria-pressed="false">
-              Landscape
-            </button>
+
+        <div class="settings-list">
+          <div class="view-mode-row" role="group" aria-label="Screen orientation mode">
+            <span class="view-mode-label">Tampilan Layar</span>
+            <div class="view-mode-group">
+              <button type="button" id="btn-mode-auto" class="mode-btn is-active" aria-pressed="true">Auto</button>
+              <button type="button" id="btn-mode-landscape" class="mode-btn" aria-pressed="false">Landscape</button>
+            </div>
+          </div>
+
+          <div class="view-mode-row" role="group" aria-label="Graphics quality">
+            <span class="view-mode-label">Grafis</span>
+            <div class="view-mode-group">
+              <button type="button" id="btn-gfx-smooth" class="mode-btn is-active" aria-pressed="true">Ringan</button>
+              <button type="button" id="btn-gfx-high" class="mode-btn" aria-pressed="false">Tinggi</button>
+            </div>
+          </div>
+
+          <div class="view-mode-row" role="group" aria-label="On-screen buttons">
+            <span class="view-mode-label">Tombol Layar</span>
+            <div class="view-mode-group">
+              <button type="button" id="btn-touch" class="mode-btn is-active" aria-pressed="true">Aktif</button>
+            </div>
+          </div>
+
+          <div class="view-mode-row" role="group" aria-label="Camera and sound">
+            <span class="view-mode-label">Kamera & Suara</span>
+            <div class="view-mode-group">
+              <button type="button" id="btn-cam" class="mode-btn" aria-pressed="false">GoPro FX</button>
+              <button type="button" id="btn-sound" class="mode-btn is-active" aria-pressed="true">Suara On</button>
+            </div>
           </div>
         </div>
+
         <div class="overlay-buttons">
           <button type="button" id="btn-start" class="btn-primary">Kick Off</button>
-          <button type="button" id="btn-resume" class="btn-primary" hidden>Resume Match</button>
-          <button type="button" id="btn-overlay-reset" class="btn-secondary" hidden>Restart Pitch</button>
+          <button type="button" id="btn-resume" class="btn-primary" hidden>Lanjutkan</button>
+          <button type="button" id="btn-overlay-reset" class="btn-secondary" hidden>Reset Kickoff</button>
         </div>
         <p id="status-msg" class="status-msg" role="alert" hidden></p>
       </div>

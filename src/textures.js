@@ -155,8 +155,8 @@ export function createPitchTextures() {
   ctx.fillRect(0, 0, toX(-fieldW / 2 - 2.2), H);
   ctx.fillRect(toX(fieldW / 2 + 2.2), 0, W, H);
 
-  // 5. Fine grass blade micro-texture (tens of thousands of tiny strokes)
-  for (let i = 0; i < 65000; i++) {
+  // 5. Fine grass blade micro-texture (optimized count for fast startup while keeping crisp turf grain)
+  for (let i = 0; i < 22000; i++) {
     const x = rand() * W;
     const y = rand() * H;
     const len = 2 + rand() * 5.5;
