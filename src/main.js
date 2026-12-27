@@ -1,0 +1,1559 @@
+import * as THREE from 'three';
+import { buildEnvironment, PITCH } from './environment.js';
+import { createMatchBallTexture } from './textures.js';
+import { createPlayerRig, createFirstPersonLimbs } from './players.js';
+import { createPostProcessor } from './postprocess.js';
+import { MatchAudio } from './audio.js';
+
+// --- DOM Elements ---
+const canvas = document.getElementById('game-canvas');
+const loadingScreen = document.getElementById('loading-screen');
+const overlay = document.getElementById('overlay');
+const overlayTitle = document.getElementById('overlay-title');
+const overlayDesc = document.getElementById('overlay-desc');
+const btnStart = document.getElementById('btn-start');
+const btnResume = document.getElementById('btn-resume');
+const btnOverlayReset = document.getElementById('btn-overlay-reset');
+const statusMsg = document.getElementById('status-msg');
+
+const hudTop = document.getElementById('hud-top');
+const hudBottom = document.getElementById('hud-bottom');
+const reticle = document.getElementById('reticle');
+const scoreRedEl = document.getElementById('score-red');
+const scoreBlueEl = document.getElementById('score-blue');
+const clockEl = document.getElementById('match-clock');
+
+const btnTouch = document.getElementById('btn-touch');
+const btnCam = document.getElementById('btn-cam');
+const btnSound = document.getElementById('btn-sound');
+const btnReset = document.getElementById('btn-reset');
+const btnPause = document.getElementById('btn-pause');
+
+const powerWrap = document.getElementById('power-wrap');
+const powerLabel = document.getElementById('power-label');
+const powerFill = document.getElementById('power-fill');
+const powerBarRole = document.getElementById('power-bar-role');
+const staminaFill = document.getElementById('stamina-fill');
+const staminaBarRole = document.getElementById('stamina-bar-role');
+
+const povHandsWrap = document.getElementById('pov-hands');
+const povHandLeft = document.getElementById('pov-hand-left');
+const povHandRight = document.getElementById('pov-hand-right');
+
+const eventBanner = document.getElementById('event-banner');
+const eventTitle = document.getElementById('event-title');
+const eventSub = document.getElementById('event-sub');
+
+const touchControls = document.getElementById('touch-controls');
+const touchMoveZone = document.getElementById('touch-move-zone');
+const touchStickKnob = document.getElementById('touch-stick-knob');
+const touchSprintBtn = document.getElementById('touch-sprint');
+const touchPassBtn = document.getElementById('touch-pass');
+const touchCrossBtn = document.getElementById('touch-cross');
+const touchShootBtn = document.getElementById('touch-shoot');
+
+// --- Renderer, Scene, Camera ---
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+} catch {
+  loadingScreen.classList.add('is-hidden');
+  statusMsg.hidden = false;
+  statusMsg.textContent = 'WebGL is unavailable in this browser. Enable hardware acceleration to play.';
+  btnStart.disabled = true;
+  throw new Error('WebGL initialization failed');
+}
+
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.26;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+
+const BASE_FOV = 90; // Ultra-wide GoPro action-cam horizontal feel
+const SPRINT_FOV = 100;
+const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.08, 420);
+scene.add(camera);
+
+const env = buildEnvironment(scene);
+const post = createPostProcessor(renderer, scene, camera);
+const povLimbs = createFirstPersonLimbs(camera);
+const audio = new MatchAudio();
+
+// --- Match Ball (High-Visibility Yellow/Magenta/Black) ---
+const BALL_RADIUS = 0.22;
+const ballTex = createMatchBallTexture();
+const ballMat = new THREE.MeshStandardMaterial({
+  map: ballTex,
+  roughness: 0.34,
+  metalness: 0.06,
+});
+const ballMesh = new THREE.Mesh(new THREE.SphereGeometry(BALL_RADIUS, 28, 22), ballMat);
+ballMesh.castShadow = true;
+ballMesh.receiveShadow = true;
+scene.add(ballMesh);
+
+// Grounded contact shadow under the ball
+const ballShadowCanvas = document.createElement('canvas');
+ballShadowCanvas.width = 64;
+ballShadowCanvas.height = 64;
+const bsCtx = ballShadowCanvas.getContext('2d');
+const bsGrad = bsCtx.createRadialGradient(32, 32, 2, 32, 32, 30);
+bsGrad.addColorStop(0, 'rgba(10, 16, 6, 0.55)');
+bsGrad.addColorStop(1, 'rgba(10, 16, 6, 0)');
+bsCtx.fillStyle = bsGrad;
+bsCtx.fillRect(0, 0, 64, 64);
+const ballShadow = new THREE.Mesh(
+  new THREE.PlaneGeometry(0.75, 0.75),
+  new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(ballShadowCanvas), transparent: true, depthWrite: false })
+);
+ballShadow.rotation.x = -Math.PI / 2;
+ballShadow.position.y = 0.03;
+scene.add(ballShadow);
+
+const ball = {
+  pos: new THREE.Vector3(-17.8, BALL_RADIUS, -21.2),
+  vel: new THREE.Vector3(),
+  spin: new THREE.Vector3(), // Y component = lateral curl (Magnus effect)
+  lastTouchTeam: 'red',
+  shotCooldown: 0,
+  carrier: null, // null | 'player' | rig
+  aiTouchLock: 0,
+  userCalledPass: false,
+};
+
+// --- Players (Authentic 11v11 composition facing north goal) ---
+const teammates = [];
+const opponents = [];
+let awayGK = null;
+
+function spawnTeam() {
+  const redLayout = [
+    { number: 9, role: 'st', x: -2.0, z: -34.0 },   // Striker making run near penalty spot
+    { number: 7, role: 'rw', x: 16.5, z: -29.0 },  // Right winger
+    { number: 10, role: 'cam', x: -4.5, z: -24.5 },// CAM supporting centrally
+    { number: 8, role: 'cm', x: 6.5, z: -18.0 },   // Central mid
+    { number: 3, role: 'lb', x: -24.0, z: -8.0 },  // Overlapping left back
+    { number: 4, role: 'cb', x: -7.0, z: 6.0 },
+    { number: 5, role: 'cb', x: 8.5, z: 6.5 },
+    { number: 2, role: 'rb', x: 22.0, z: -2.0 },
+    { number: 6, role: 'cdm', x: 1.0, z: -9.5 },
+    { number: 1, role: 'gk', x: 0.0, z: 49.0 },
+  ];
+
+  const whiteLayout = [
+    { number: 1, role: 'gk', x: 0.0, z: -50.2 },   // Away GK in dark/neon-lime kit with yellow boots
+    { number: 2, role: 'rb', x: -13.2, z: -31.0 }, // Right-back closing down our Left Wing
+    { number: 4, role: 'cb', x: -4.8, z: -37.2 },
+    { number: 5, role: 'cb', x: 4.5, z: -36.5 },
+    { number: 3, role: 'lb', x: 14.5, z: -33.0 },
+    { number: 6, role: 'cdm', x: -6.2, z: -28.0 },
+    { number: 8, role: 'cm', x: 5.5, z: -25.0 },
+    { number: 11, role: 'lw', x: 17.5, z: -18.5 },
+    { number: 7, role: 'rw', x: -15.0, z: -14.0 },
+    { number: 10, role: 'cam', x: 1.2, z: -14.0 },
+    { number: 9, role: 'st', x: -1.5, z: -4.0 },
+  ];
+
+  redLayout.forEach((p) => {
+    const rig = createPlayerRig({ team: 'red', ...p });
+    rig.root.rotation.y = Math.PI; // Facing north goal (-Z)
+    scene.add(rig.root);
+    teammates.push(rig);
+  });
+
+  whiteLayout.forEach((p) => {
+    const rig = createPlayerRig({ team: 'white', ...p });
+    rig.root.rotation.y = 0; // Facing south toward our attack (+Z)
+    scene.add(rig.root);
+    opponents.push(rig);
+    if (p.role === 'gk') awayGK = rig;
+  });
+}
+
+spawnTeam();
+
+// --- Player State (You: Left Wing #11) ---
+const player = {
+  pos: new THREE.Vector3(-19.2, 0, -19.5),
+  vel: new THREE.Vector3(),
+  yaw: -0.44,   // Angled diagonally across toward the north goal & penalty box
+  pitch: -0.11, // Slight downward GoPro pitch showing both ball and goal/buildings
+  stamina: 1.0,
+  stepPhase: 0,
+  lastStepSign: 1,
+  cutInCooldown: 0,
+  cutInTimer: 0,
+  camBank: 0,
+  camShake: 0,
+  manualLookTimer: 0,
+  smoothedSpeedNorm: 0,
+};
+
+// --- Match State ---
+const state = {
+  mode: 'start', // 'start' | 'playing' | 'paused'
+  scoreRed: 0,
+  scoreBlue: 0,
+  clockSec: 0,
+  goproPure: false,
+  chargeAction: null, // null | 'shot' | 'pass' | 'cross'
+  chargePower: 0,
+  handKickRecoil: 0,
+  goalFreezeTimer: 0,
+  bannerTimer: 0,
+  showOnScreenControls:
+    'ontouchstart' in window ||
+    navigator.maxTouchPoints > 0 ||
+    window.matchMedia('(pointer: coarse)').matches ||
+    window.innerWidth <= 1024,
+  isTouchDevice:
+    'ontouchstart' in window ||
+    navigator.maxTouchPoints > 0 ||
+    window.matchMedia('(pointer: coarse)').matches,
+};
+
+// Input state
+const keys = new Set();
+const touchInput = { moveX: 0, moveY: 0, sprinting: false };
+let draggingLook = false;
+let lastPointerX = 0;
+let lastPointerY = 0;
+let mouseDragDist = 0;
+let lookTouchId = null;
+let lastTouchLookX = 0;
+let lastTouchLookY = 0;
+
+// --- Helpers ---
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function showBanner(title, sub, duration = 2.0) {
+  eventTitle.textContent = title;
+  eventSub.textContent = sub;
+  eventBanner.hidden = false;
+  state.bannerTimer = duration;
+}
+
+function formatClock(sec) {
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function resetPlayPositions(resetScore = false) {
+  if (resetScore) {
+    state.scoreRed = 0;
+    state.scoreBlue = 0;
+    state.clockSec = 0;
+    scoreRedEl.textContent = '0';
+    scoreBlueEl.textContent = '0';
+    clockEl.textContent = '00:00';
+  }
+
+  player.pos.set(-19.2, 0, -19.5);
+  player.vel.set(0, 0, 0);
+  player.yaw = -0.44;
+  player.pitch = -0.11;
+  player.stamina = 1.0;
+  player.cutInTimer = 0;
+  player.camBank = 0;
+
+  ball.pos.set(-17.8, BALL_RADIUS, -21.2);
+  ball.vel.set(0, 0, 0);
+  ball.spin.set(0, 0, 0);
+  ball.shotCooldown = 0.25;
+  ball.lastTouchTeam = 'red';
+  ball.carrier = null;
+  ball.aiTouchLock = 0;
+  ball.userCalledPass = false;
+
+  teammates.forEach((t) => {
+    t.root.position.set(t.homeX, 0, t.homeZ);
+    t.vx = 0;
+    t.vz = 0;
+    t.kickTimer = 0;
+    t.diveTimer = 0;
+    t.root.rotation.y = Math.PI;
+  });
+
+  opponents.forEach((o) => {
+    o.root.position.set(o.homeX, 0, o.homeZ);
+    o.vx = 0;
+    o.vz = 0;
+    o.kickTimer = 0;
+    o.diveTimer = 0;
+    o.root.rotation.y = 0;
+  });
+
+  cancelCharge();
+}
+
+function startCharge(action) {
+  if (state.mode !== 'playing') return;
+  if (action === 'pass' && getBallDistance() > 3.1) {
+    // When away from the ball, Pass immediately calls for a pass from Red teammates
+    ball.userCalledPass = true;
+    showBanner('CALLING', 'Asking for the pass', 0.85);
+    return;
+  }
+  state.chargeAction = action;
+  state.chargePower = 0.2;
+  powerWrap.hidden = false;
+  powerFill.classList.remove('mode-pass', 'mode-cross');
+  if (action === 'pass') {
+    powerLabel.textContent = 'PASS';
+    powerFill.classList.add('mode-pass');
+  } else if (action === 'cross') {
+    powerLabel.textContent = 'CROSS';
+    powerFill.classList.add('mode-cross');
+  } else {
+    powerLabel.textContent = 'SHOT';
+  }
+  const pct = Math.round(state.chargePower * 100);
+  powerFill.style.width = `${pct}%`;
+  powerBarRole.setAttribute('aria-valuenow', String(pct));
+}
+
+function cancelCharge() {
+  state.chargeAction = null;
+  state.chargePower = 0;
+  powerWrap.hidden = true;
+  powerFill.style.width = '0%';
+  powerBarRole.setAttribute('aria-valuenow', '0');
+}
+
+function releaseCharge(expectedAction = null) {
+  if (!state.chargeAction) return;
+  if (expectedAction && state.chargeAction !== expectedAction) return;
+  const action = state.chargeAction;
+  const power = state.chargePower;
+  cancelCharge();
+
+  if (action === 'shot') triggerShot(power);
+  else if (action === 'pass') triggerPass(power);
+  else if (action === 'cross') triggerCross(power);
+}
+
+function getAimForward() {
+  const dir = new THREE.Vector3();
+  dir.set(-Math.sin(player.yaw) * Math.cos(player.pitch), Math.sin(player.pitch), -Math.cos(player.yaw) * Math.cos(player.pitch));
+  return dir.normalize();
+}
+
+function getBallDistance() {
+  return Math.hypot(ball.pos.x - player.pos.x, ball.pos.z - player.pos.z);
+}
+
+function triggerShot(powerNorm) {
+  const dist = getBallDistance();
+  if (dist > 3.1) return;
+
+  const p = Math.max(0.25, Math.min(1.0, powerNorm));
+  const aim = getAimForward();
+  const horiz = new THREE.Vector3(aim.x, 0, aim.z).normalize();
+
+  // Authentic curled shot speed & arc from the left wing
+  const speed = 17 + p * 18.5;
+  const loft = 2.6 + p * 5.2 + Math.max(0, aim.y) * 4.5;
+
+  ball.vel.copy(horiz).multiplyScalar(speed);
+  ball.vel.y = Math.min(10.5, loft);
+  // Subtle right-footed inside curl toward far corner when attacking from left wing
+  ball.spin.set(0, player.pos.x < -3 ? -4.2 * p : 2.6 * p, 0);
+  ball.shotCooldown = 0.36;
+  ball.lastTouchTeam = 'red';
+  ball.carrier = null;
+  ball.aiTouchLock = 0.25;
+
+  player.camShake = 0.14 * p;
+  state.handKickRecoil = 1.0;
+  povLimbs.triggerKick();
+  audio.playKick(p);
+}
+
+function triggerPass(powerNorm = 0.55) {
+  // If user doesn't have the ball, calling Pass signals Red teammates to pass back to you!
+  if (getBallDistance() > 3.1) {
+    ball.userCalledPass = true;
+    showBanner('CALLING', 'Asking for the pass', 0.85);
+    return;
+  }
+  const p = Math.max(0.2, Math.min(1.0, powerNorm));
+  const aim = getAimForward();
+  const horiz = new THREE.Vector3(aim.x, 0, aim.z).normalize();
+
+  // Pick red teammate best aligned with aim direction
+  let best = null;
+  let bestScore = -Infinity;
+  teammates.forEach((t) => {
+    if (t.role === 'gk') return;
+    const to = new THREE.Vector3(t.root.position.x - player.pos.x, 0, t.root.position.z - player.pos.z);
+    const d = to.length();
+    if (d < 3 || d > 54) return;
+    const align = to.normalize().dot(horiz);
+    const score = align * 2.4 - d * 0.014;
+    if (score > bestScore) {
+      bestScore = score;
+      best = t;
+    }
+  });
+
+  const targetDir = best
+    ? new THREE.Vector3(
+        best.root.position.x + best.vx * (0.25 + p * 0.35) - ball.pos.x,
+        0,
+        best.root.position.z + best.vz * (0.25 + p * 0.35) - ball.pos.z
+      ).normalize()
+    : horiz;
+
+  // Power bar scales pass from crisp short ground pass (12 m/s) to driven through-ball (26 m/s)
+  const passSpeed = 11.5 + p * 14.5;
+  ball.vel.copy(targetDir).multiplyScalar(passSpeed);
+  ball.vel.y = 0.6 + p * 1.6;
+  ball.spin.set(0, 0, 0);
+  ball.shotCooldown = 0.38;
+  ball.lastTouchTeam = 'red';
+  ball.carrier = null;
+  ball.aiTouchLock = 0.14;
+  state.handKickRecoil = 0.7;
+  povLimbs.triggerKick();
+  audio.playKick(0.35 + p * 0.4);
+}
+
+function triggerCross(powerNorm = 0.65) {
+  if (getBallDistance() > 3.1) return;
+  const p = Math.max(0.2, Math.min(1.0, powerNorm));
+  // Low power = near-post whipped cross; high power = deep far-post high cross
+  const targetX = -4.5 + p * 11.5;
+  const targetZ = -41.0 - p * 4.5;
+  const target = new THREE.Vector3(targetX, 0, targetZ);
+  const to = target.sub(ball.pos);
+  to.y = 0;
+  const dist = Math.max(8, to.length());
+  to.normalize();
+
+  const speed = THREE.MathUtils.clamp(11.5 + p * 14.5 + dist * 0.14, 13, 28);
+  ball.vel.copy(to).multiplyScalar(speed);
+  ball.vel.y = 4.6 + p * 5.2;
+  ball.spin.set(0, 3.2 + p * 3.0, 0); // In-swinging whip from left touchline
+  ball.shotCooldown = 0.4;
+  ball.lastTouchTeam = 'red';
+  ball.carrier = null;
+  ball.aiTouchLock = 0.22;
+  state.handKickRecoil = 0.85;
+  povLimbs.triggerKick();
+  audio.playKick(0.45 + p * 0.45);
+  showBanner('CROSS', p > 0.7 ? 'Deep far-post cross' : 'Whipped into the box', 1.1);
+}
+
+function triggerCutIn() {
+  if (player.cutInCooldown > 0 || player.stamina < 0.16) return;
+  player.cutInCooldown = 1.15;
+  player.cutInTimer = 0.28;
+  player.stamina = Math.max(0, player.stamina - 0.14);
+  player.camShake = 0.08;
+  audio.playTouch();
+}
+
+function syncOnScreenControls() {
+  const visible = state.mode === 'playing' && state.showOnScreenControls;
+  touchControls.hidden = !visible;
+  btnTouch.setAttribute('aria-pressed', String(state.showOnScreenControls));
+  btnTouch.textContent = state.showOnScreenControls ? 'Buttons On' : 'Buttons Off';
+}
+
+// --- UI Mode Management ---
+function startMatch() {
+  audio.init();
+  state.mode = 'playing';
+  overlay.hidden = true;
+  hudTop.hidden = false;
+  hudBottom.hidden = false;
+  reticle.hidden = false;
+  povHandsWrap.hidden = false;
+  syncOnScreenControls();
+
+  resetPlayPositions(false);
+  audio.playWhistle(false);
+  showBanner('KICK OFF', 'Left Wing POV', 1.5);
+  requestCanvasPointerLock();
+}
+
+function pauseMatch() {
+  if (state.mode !== 'playing') return;
+  state.mode = 'paused';
+  if (document.pointerLockElement === canvas) {
+    document.exitPointerLock();
+  }
+  overlayTitle.textContent = 'Match Paused';
+  overlayDesc.textContent = 'Take a breather or adjust your view, then jump right back onto the wing.';
+  btnStart.hidden = true;
+  btnResume.hidden = false;
+  btnOverlayReset.hidden = false;
+  overlay.hidden = false;
+  reticle.hidden = true;
+}
+
+function resumeMatch() {
+  if (state.mode !== 'paused') return;
+  state.mode = 'playing';
+  overlay.hidden = true;
+  reticle.hidden = false;
+  requestCanvasPointerLock();
+}
+
+function toggleGoProMode() {
+  state.goproPure = !state.goproPure;
+  document.body.classList.toggle('gopro-pure', state.goproPure);
+  btnCam.setAttribute('aria-pressed', String(state.goproPure));
+  btnCam.textContent = state.goproPure ? 'Match HUD' : 'GoPro View';
+  post.setGoProStrength(state.goproPure);
+}
+
+function requestCanvasPointerLock() {
+  if (state.isTouchDevice) return;
+  try {
+    canvas.requestPointerLock?.();
+  } catch {
+    // Fallback drag-to-look still works seamlessly
+  }
+}
+
+// --- Event Listeners ---
+btnStart.addEventListener('click', startMatch);
+btnResume.addEventListener('click', resumeMatch);
+btnOverlayReset.addEventListener('click', () => {
+  resetPlayPositions(true);
+  resumeMatch();
+  audio.playWhistle(false);
+});
+btnPause.addEventListener('click', pauseMatch);
+btnReset.addEventListener('click', () => {
+  if (state.mode === 'start') return;
+  resetPlayPositions(false);
+  audio.playWhistle(false);
+  showBanner('RESET', 'Ball on the left wing', 1.1);
+});
+btnTouch.addEventListener('click', () => {
+  state.showOnScreenControls = !state.showOnScreenControls;
+  syncOnScreenControls();
+});
+btnCam.addEventListener('click', toggleGoProMode);
+btnSound.addEventListener('click', () => {
+  audio.init();
+  const next = !audio.enabled;
+  audio.setEnabled(next);
+  btnSound.setAttribute('aria-pressed', String(next));
+  btnSound.textContent = next ? 'Sound On' : 'Sound Off';
+});
+
+canvas.addEventListener('click', () => {
+  if (state.mode === 'playing' && document.pointerLockElement !== canvas && !state.isTouchDevice) {
+    requestCanvasPointerLock();
+  }
+});
+
+canvas.addEventListener('mousedown', (e) => {
+  if (state.mode !== 'playing') return;
+  if (e.button === 0) {
+    startCharge('shot');
+  } else if (e.button === 2) {
+    startCharge('pass');
+  }
+  draggingLook = true;
+  mouseDragDist = 0;
+  lastPointerX = e.clientX;
+  lastPointerY = e.clientY;
+});
+
+window.addEventListener('mouseup', (e) => {
+  draggingLook = false;
+  if (e.button === 0 && state.chargeAction === 'shot' && state.mode === 'playing') {
+    // Only shoot if the user clicked/held instead of swiping to look around
+    if (mouseDragDist < 12 || document.pointerLockElement === canvas) {
+      releaseCharge('shot');
+    } else {
+      cancelCharge();
+    }
+  } else if (e.button === 2 && state.chargeAction === 'pass' && state.mode === 'playing') {
+    releaseCharge('pass');
+  }
+});
+
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+window.addEventListener('mousemove', (e) => {
+  if (state.mode !== 'playing') return;
+  const sens = 0.0024;
+  if (document.pointerLockElement === canvas) {
+    if (Math.abs(e.movementX) > 0.5 || Math.abs(e.movementY) > 0.5) {
+      player.manualLookTimer = 1.1;
+    }
+    player.yaw -= e.movementX * sens;
+    player.pitch = THREE.MathUtils.clamp(player.pitch - e.movementY * sens, -0.78, 0.52);
+  } else if (draggingLook) {
+    const dx = e.clientX - lastPointerX;
+    const dy = e.clientY - lastPointerY;
+    lastPointerX = e.clientX;
+    lastPointerY = e.clientY;
+    mouseDragDist += Math.hypot(dx, dy);
+    if (mouseDragDist >= 12 && state.chargeAction === 'shot') {
+      cancelCharge();
+    }
+    if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+      player.manualLookTimer = 1.1;
+    }
+    player.yaw -= dx * sens * 1.8;
+    player.pitch = THREE.MathUtils.clamp(player.pitch - dy * sens * 1.5, -0.78, 0.52);
+  }
+});
+
+// Touch swipe-to-look anywhere on the canvas (works simultaneously with movement joystick)
+canvas.addEventListener('touchstart', (e) => {
+  if (state.mode !== 'playing') return;
+  if (lookTouchId === null && e.changedTouches.length > 0) {
+    const t = e.changedTouches[0];
+    lookTouchId = t.identifier;
+    lastTouchLookX = t.clientX;
+    lastTouchLookY = t.clientY;
+    player.manualLookTimer = 1.1;
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchmove', (e) => {
+  if (state.mode !== 'playing' || lookTouchId === null) return;
+  for (const t of e.changedTouches) {
+    if (t.identifier === lookTouchId) {
+      if (e.cancelable) e.preventDefault();
+      const dx = t.clientX - lastTouchLookX;
+      const dy = t.clientY - lastTouchLookY;
+      lastTouchLookX = t.clientX;
+      lastTouchLookY = t.clientY;
+      const touchSens = 0.0052;
+      player.yaw -= dx * touchSens;
+      player.pitch = THREE.MathUtils.clamp(player.pitch - dy * touchSens * 0.72, -0.78, 0.52);
+      player.manualLookTimer = 1.1;
+      break;
+    }
+  }
+}, { passive: false });
+
+const endTouchLook = (e) => {
+  for (const t of e.changedTouches) {
+    if (t.identifier === lookTouchId) {
+      lookTouchId = null;
+      break;
+    }
+  }
+};
+canvas.addEventListener('touchend', endTouchLook, { passive: true });
+canvas.addEventListener('touchcancel', endTouchLook, { passive: true });
+
+window.addEventListener('keydown', (e) => {
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+    e.preventDefault();
+  }
+  keys.add(e.code);
+
+  if (e.code === 'Escape') {
+    if (state.mode === 'playing') pauseMatch();
+    else if (state.mode === 'paused') resumeMatch();
+    return;
+  }
+  if (state.mode !== 'playing') return;
+
+  if (e.code === 'Space' && !state.chargeAction) {
+    startCharge('shot');
+  } else if (e.code === 'KeyE' && !state.chargeAction) {
+    startCharge('pass');
+  } else if (e.code === 'KeyQ' && !state.chargeAction) {
+    startCharge('cross');
+  } else if (e.code === 'KeyF') {
+    triggerCutIn();
+  } else if (e.code === 'KeyC') {
+    toggleGoProMode();
+  } else if (e.code === 'KeyR') {
+    resetPlayPositions(false);
+    audio.playWhistle(false);
+    showBanner('RESET', 'Ball on the left wing', 1.1);
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  keys.delete(e.code);
+  if (state.mode !== 'playing') return;
+  if (e.code === 'Space') {
+    releaseCharge('shot');
+  } else if (e.code === 'KeyE') {
+    releaseCharge('pass');
+  } else if (e.code === 'KeyQ') {
+    releaseCharge('cross');
+  }
+});
+
+// On-screen controls: full independent multi-touch Pointer Events so right-side buttons
+// ALWAYS respond immediately even while the left joystick is actively held/dragged!
+if (touchMoveZone) {
+  let stickPointerId = null;
+  let sprintPointerId = null;
+  const maxR = 34;
+
+  const updateStick = (clientX, clientY) => {
+    const rect = touchMoveZone.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    let dx = clientX - cx;
+    let dy = clientY - cy;
+    const d = Math.hypot(dx, dy);
+    if (d > maxR) {
+      dx = (dx / d) * maxR;
+      dy = (dy / d) * maxR;
+    }
+    touchStickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+    touchInput.moveX = dx / maxR;
+    touchInput.moveY = dy / maxR;
+  };
+
+  touchMoveZone.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (stickPointerId !== null) return;
+    stickPointerId = e.pointerId;
+    touchMoveZone.setPointerCapture?.(e.pointerId);
+    updateStick(e.clientX, e.clientY);
+  });
+
+  touchMoveZone.addEventListener('pointermove', (e) => {
+    if (e.pointerId === stickPointerId) {
+      e.preventDefault();
+      updateStick(e.clientX, e.clientY);
+    }
+  });
+
+  const endStick = (e) => {
+    if (e.pointerId !== stickPointerId) return;
+    stickPointerId = null;
+    touchInput.moveX = 0;
+    touchInput.moveY = 0;
+    touchStickKnob.style.transform = 'translate(0px, 0px)';
+  };
+  touchMoveZone.addEventListener('pointerup', endStick);
+  touchMoveZone.addEventListener('pointercancel', endStick);
+
+  // Sprint button (independent pointer capture)
+  touchSprintBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    sprintPointerId = e.pointerId;
+    touchSprintBtn.setPointerCapture?.(e.pointerId);
+    touchSprintBtn.classList.add('is-pressed');
+    touchInput.sprinting = true;
+  });
+  const endSprint = (e) => {
+    if (e.pointerId !== sprintPointerId) return;
+    sprintPointerId = null;
+    touchSprintBtn.classList.remove('is-pressed');
+    touchInput.sprinting = false;
+  };
+  touchSprintBtn.addEventListener('pointerup', endSprint);
+  touchSprintBtn.addEventListener('pointercancel', endSprint);
+
+  // Independent chargeable multi-touch action buttons (Pass / Call, Cross, Shoot)
+  const bindChargeButton = (btn, action) => {
+    let activeId = null;
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      activeId = e.pointerId;
+      btn.setPointerCapture?.(e.pointerId);
+      btn.classList.add('is-pressed');
+      startCharge(action);
+    });
+    const endCharge = (e) => {
+      if (e.pointerId !== activeId) return;
+      e.stopPropagation();
+      activeId = null;
+      btn.classList.remove('is-pressed');
+      releaseCharge(action);
+    };
+    btn.addEventListener('pointerup', endCharge);
+    btn.addEventListener('pointercancel', endCharge);
+  };
+
+  bindChargeButton(touchPassBtn, 'pass');
+  bindChargeButton(touchCrossBtn, 'cross');
+  bindChargeButton(touchShootBtn, 'shot');
+}
+
+window.addEventListener('resize', () => {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+  post.setSize(w, h);
+});
+
+// --- Simulation Update ---
+function updatePlayer(dt) {
+  let forwardInput = 0;
+  let rightInput = 0;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) forwardInput += 1;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) forwardInput -= 1;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) rightInput += 1;
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) rightInput -= 1;
+
+  forwardInput += -touchInput.moveY;
+  rightInput += touchInput.moveX;
+
+  const mag = Math.hypot(forwardInput, rightInput);
+  if (mag > 1) {
+    forwardInput /= mag;
+    rightInput /= mag;
+  }
+
+  const wantsSprint = (keys.has('ShiftLeft') || keys.has('ShiftRight') || touchInput.sprinting) && mag > 0.1;
+  const sprinting = wantsSprint && player.stamina > 0.05;
+
+  if (sprinting) player.stamina = Math.max(0, player.stamina - dt * 0.22);
+  else player.stamina = Math.min(1, player.stamina + dt * 0.16);
+
+  if (player.cutInCooldown > 0) player.cutInCooldown = Math.max(0, player.cutInCooldown - dt);
+
+  const forwardVec = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+  const rightVec = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+
+  let moveDir = new THREE.Vector3()
+    .addScaledVector(forwardVec, forwardInput)
+    .addScaledVector(rightVec, rightInput);
+
+  if (player.cutInTimer > 0) {
+    player.cutInTimer = Math.max(0, player.cutInTimer - dt);
+    // Sharp diagonal cut-in burst toward the goal mouth
+    moveDir.addScaledVector(rightVec, 1.35).normalize();
+  }
+
+  const maxSpeed = player.cutInTimer > 0 ? 11.4 : sprinting ? 9.1 : 6.2;
+  const targetVx = moveDir.x * maxSpeed;
+  const targetVz = moveDir.z * maxSpeed;
+
+  const accel = mag > 0.05 || player.cutInTimer > 0 ? 10.5 : 8.5;
+  player.vel.x = THREE.MathUtils.lerp(player.vel.x, targetVx, Math.min(1, dt * accel));
+  player.vel.z = THREE.MathUtils.lerp(player.vel.z, targetVz, Math.min(1, dt * accel));
+
+  player.pos.x += player.vel.x * dt;
+  player.pos.z += player.vel.z * dt;
+
+  // Keep player inside perimeter fence runoff
+  player.pos.x = THREE.MathUtils.clamp(player.pos.x, -PITCH.halfW - 2.6, PITCH.halfW + 2.6);
+  player.pos.z = THREE.MathUtils.clamp(player.pos.z, -PITCH.halfL - 2.6, PITCH.halfL + 2.6);
+
+  // Stride phase & footstep sounds
+  const speed = Math.hypot(player.vel.x, player.vel.z);
+  const speedNorm = Math.min(1, speed / 9.1);
+  if (speed > 0.6) {
+    player.stepPhase += dt * (4.2 + speedNorm * 7.8);
+    const sign = Math.sin(player.stepPhase) >= 0 ? 1 : -1;
+    if (sign !== player.lastStepSign) {
+      player.lastStepSign = sign;
+      audio.playFootstep(sprinting);
+    }
+  }
+
+  // Camera dynamic banking & FOV
+  const targetBank = -rightInput * (sprinting ? 0.036 : 0.018);
+  player.camBank = THREE.MathUtils.lerp(player.camBank, targetBank, Math.min(1, dt * 7));
+
+  const targetFov = sprinting ? SPRINT_FOV : BASE_FOV;
+  camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 5.5));
+  camera.updateProjectionMatrix();
+  post.setSprintAmount(sprinting && !reducedMotion ? 1.0 : 0.0);
+
+  // Action power bar charging (Shot / Pass / Cross)
+  if (state.chargeAction) {
+    const rate = state.chargeAction === 'pass' ? 1.25 : 1.15;
+    state.chargePower = Math.min(1, state.chargePower + dt * rate);
+    const pct = Math.round(state.chargePower * 100);
+    powerFill.style.width = `${pct}%`;
+    powerBarRole.setAttribute('aria-valuenow', String(pct));
+  }
+
+  // Update stamina HUD
+  const stamPct = Math.round(player.stamina * 100);
+  staminaFill.style.width = `${stamPct}%`;
+  staminaBarRole.setAttribute('aria-valuenow', String(stamPct));
+
+  // Dribble interaction when near ball
+  if (ball.shotCooldown <= 0 && ball.pos.y < 1.15) {
+    const d = getBallDistance();
+    if (d < 1.95) {
+      const lead = sprinting ? 1.65 : 1.25;
+      const desiredX = player.pos.x + forwardVec.x * lead + player.vel.x * 0.09;
+      const desiredZ = player.pos.z + forwardVec.z * lead + player.vel.z * 0.09;
+      const pull = Math.min(1, dt * 9.5);
+      ball.vel.x = THREE.MathUtils.lerp(ball.vel.x, (desiredX - ball.pos.x) * 8.5, pull);
+      ball.vel.z = THREE.MathUtils.lerp(ball.vel.z, (desiredZ - ball.pos.z) * 8.5, pull);
+      ball.lastTouchTeam = 'red';
+      ball.carrier = 'player';
+      ball.userCalledPass = false;
+    } else if (ball.carrier === 'player') {
+      ball.carrier = null;
+    }
+  }
+
+  povLimbs.update(dt, player.stepPhase, reducedMotion ? 0 : speedNorm, Math.max(0, -player.pitch * 2.2));
+  updatePovHandsOverlay(dt, speedNorm);
+}
+
+function updatePovHandsOverlay(dt, speedNorm) {
+  if (!povHandLeft || !povHandRight) return;
+  if (state.handKickRecoil > 0) {
+    state.handKickRecoil = Math.max(0, state.handKickRecoil - dt * 3.6);
+  }
+  if (reducedMotion) {
+    povHandLeft.style.transform = 'translate3d(0, 14vh, 0)';
+    povHandRight.style.transform = 'translate3d(0, 14vh, 0)';
+    return;
+  }
+
+  // Smoothly ramp run intensity so transitions between idle, jog, and sprint feel fluid (never stiff)
+  player.smoothedSpeedNorm = THREE.MathUtils.lerp(
+    player.smoothedSpeedNorm,
+    speedNorm,
+    Math.min(1, dt * 6.5)
+  );
+  const run = player.smoothedSpeedNorm;
+
+  const idleBreathY = Math.sin(elapsed * 1.7) * 0.9 * (1 - run);
+  const idleSwayX = Math.cos(elapsed * 1.1) * 0.5 * (1 - run);
+  const bankVw = player.camBank * 14;
+  const recoil = Math.sin(state.handKickRecoil * Math.PI);
+
+  // Full-range alternating GoPro running arm pump:
+  // When one arm swings forward (+1), it rises naturally into view;
+  // when it swings back (-1), it drops completely out of the bottom of the screen!
+  const leftSwing = Math.sin(player.stepPhase);
+  const rightSwing = -leftSwing;
+
+  const computeHandTransform = (swing, side) => {
+    // side: -1 = left hand, +1 = right hand
+    // Standby / idle: arms hang relaxed at sides, completely below the bottom edge (invisible!)
+    const idleDropVh = 58 * (1 - run);
+
+    // Running arc: forward (+1) -> rises naturally into view; backward (-1) -> drops completely off-screen!
+    const forwardAmt = Math.max(0, swing);
+    const backAmt = Math.max(0, -swing);
+
+    const fwdEase = Math.sin(forwardAmt * Math.PI * 0.5);
+    const backEase = backAmt * backAmt * 0.55 + backAmt * 0.45;
+
+    const runYVh = (16 - fwdEase * 18 + backEase * 48) * run;
+    const totalYVh = idleDropVh + runYVh + recoil * 4.5 * run;
+
+    // Slight inward reach on forward pump, outward sweep on backswing
+    const inwardVw = (-side * fwdEase * 3.8 + side * backEase * 3.2) * run;
+    const totalXVw = bankVw * run + inwardVw + side * recoil * 2.2 * run;
+
+    // Natural wrist/forearm rotation & perspective scale as arm pumps toward/away from chest lens
+    const rotDeg = (side * (-fwdEase * 11 + backEase * 14)) * run + side * recoil * 8 * run;
+    const scale = 1.0 + (fwdEase * 0.07 - backEase * 0.14) * run;
+
+    return `translate3d(${totalXVw.toFixed(2)}vw, ${totalYVh.toFixed(2)}vh, 0) rotate(${rotDeg.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
+  };
+
+  povHandLeft.style.transform = computeHandTransform(leftSwing, -1);
+  povHandRight.style.transform = computeHandTransform(rightSwing, 1);
+}
+
+function updateBall(dt) {
+  if (ball.shotCooldown > 0) ball.shotCooldown = Math.max(0, ball.shotCooldown - dt);
+
+  // Gravity & air drag
+  ball.vel.y -= 18.2 * dt;
+  const horizDrag = ball.pos.y <= BALL_RADIUS + 0.04 ? 1.75 : 0.34;
+  ball.vel.x -= ball.vel.x * horizDrag * dt;
+  ball.vel.z -= ball.vel.z * horizDrag * dt;
+
+  // Magnus lateral curve effect (realistic curling shots & crosses!)
+  if (Math.abs(ball.spin.y) > 0.05 && ball.pos.y > BALL_RADIUS + 0.05) {
+    ball.vel.x += ball.vel.z * ball.spin.y * 0.065 * dt;
+    ball.vel.z -= ball.vel.x * ball.spin.y * 0.065 * dt;
+    ball.spin.y *= Math.max(0, 1 - dt * 0.5);
+  }
+
+  ball.pos.addScaledVector(ball.vel, dt);
+
+  // Turf bounce
+  if (ball.pos.y < BALL_RADIUS) {
+    ball.pos.y = BALL_RADIUS;
+    if (ball.vel.y < -1.1) {
+      ball.vel.y = -ball.vel.y * 0.56;
+      audio.playTouch();
+    } else {
+      ball.vel.y = 0;
+    }
+  }
+
+  // Goal detection (North Goal: attacking!)
+  const hw = PITCH.goalWidth / 2;
+  if (state.goalFreezeTimer <= 0) {
+    if (ball.pos.z < -PITCH.halfL - 0.12 && Math.abs(ball.pos.x) < hw - 0.12 && ball.pos.y < PITCH.goalHeight) {
+      state.scoreRed += 1;
+      scoreRedEl.textContent = String(state.scoreRed);
+      env.northGoal.ripple = 1.0;
+      audio.playNetSwish();
+      audio.playGoalCheer();
+      showBanner('GOAL', 'Top finish from the wing', 2.4);
+      state.goalFreezeTimer = 2.6;
+      ball.vel.multiplyScalar(0.32);
+    } else if (ball.pos.z > PITCH.halfL + 0.12 && Math.abs(ball.pos.x) < hw - 0.12 && ball.pos.y < PITCH.goalHeight) {
+      state.scoreBlue += 1;
+      scoreBlueEl.textContent = String(state.scoreBlue);
+      env.southGoal.ripple = 1.0;
+      audio.playNetSwish();
+      audio.playWhistle(true);
+      showBanner('GOAL CONCEDED', 'Resetting on the left wing', 2.2);
+      state.goalFreezeTimer = 2.5;
+      ball.vel.multiplyScalar(0.32);
+    }
+  }
+
+  // Goalpost & crossbar clangs
+  [
+    [-hw, -PITCH.halfL],
+    [hw, -PITCH.halfL],
+    [-hw, PITCH.halfL],
+    [hw, PITCH.halfL],
+  ].forEach(([px, pz]) => {
+    const dx = ball.pos.x - px;
+    const dz = ball.pos.z - pz;
+    const dist = Math.hypot(dx, dz);
+    if (dist < BALL_RADIUS + 0.08 && ball.pos.y < PITCH.goalHeight + 0.08) {
+      const nx = dx / (dist || 1);
+      const nz = dz / (dist || 1);
+      ball.pos.x = px + nx * (BALL_RADIUS + 0.09);
+      ball.pos.z = pz + nz * (BALL_RADIUS + 0.09);
+      const dot = ball.vel.x * nx + ball.vel.z * nz;
+      if (dot < 0) {
+        ball.vel.x -= 1.85 * dot * nx;
+        ball.vel.z -= 1.85 * dot * nz;
+        audio.playPostClang();
+      }
+    }
+  });
+
+  // Net back containment when ball enters goal
+  if (Math.abs(ball.pos.x) < hw && ball.pos.y < PITCH.goalHeight) {
+    if (ball.pos.z < -PITCH.halfL - PITCH.goalDepth + 0.25) {
+      ball.pos.z = -PITCH.halfL - PITCH.goalDepth + 0.25;
+      ball.vel.z = Math.abs(ball.vel.z) * 0.2;
+    }
+    if (ball.pos.z > PITCH.halfL + PITCH.goalDepth - 0.25) {
+      ball.pos.z = PITCH.halfL + PITCH.goalDepth - 0.25;
+      ball.vel.z = -Math.abs(ball.vel.z) * 0.2;
+    }
+  }
+
+  // Perimeter fence bounce so ball stays playable
+  const fx = PITCH.halfW + 4.1;
+  const fz = PITCH.halfL + 4.3;
+  if (ball.pos.x < -fx) { ball.pos.x = -fx; ball.vel.x = Math.abs(ball.vel.x) * 0.45; }
+  if (ball.pos.x > fx) { ball.pos.x = fx; ball.vel.x = -Math.abs(ball.vel.x) * 0.45; }
+  if (ball.pos.z < -fz && !(Math.abs(ball.pos.x) < hw && ball.pos.y < PITCH.goalHeight)) {
+    ball.pos.z = -fz;
+    ball.vel.z = Math.abs(ball.vel.z) * 0.45;
+  }
+  if (ball.pos.z > fz && !(Math.abs(ball.pos.x) < hw && ball.pos.y < PITCH.goalHeight)) {
+    ball.pos.z = fz;
+    ball.vel.z = -Math.abs(ball.vel.z) * 0.45;
+  }
+
+  // Update visual mesh rotation from rolling velocity
+  ballMesh.position.copy(ball.pos);
+  ballMesh.rotation.x += (ball.vel.z / BALL_RADIUS) * dt;
+  ballMesh.rotation.z -= (ball.vel.x / BALL_RADIUS) * dt;
+  ballMesh.rotation.y += ball.spin.y * dt;
+
+  // Ground shadow scales with height
+  const hScale = Math.max(0.45, 1.0 - ball.pos.y * 0.08);
+  ballShadow.position.set(ball.pos.x, 0.03, ball.pos.z);
+  ballShadow.scale.set(hScale, hScale, 1);
+}
+
+function aiKickBall(kicker, targetX, targetZ, speed, loft = 1.2, spinY = 0) {
+  const dx = targetX - ball.pos.x;
+  const dz = targetZ - ball.pos.z;
+  const dist = Math.hypot(dx, dz) || 1;
+  ball.vel.set((dx / dist) * speed, loft, (dz / dist) * speed);
+  ball.spin.set(0, spinY, 0);
+  ball.carrier = null;
+  ball.aiTouchLock = 0.34;
+  ball.shotCooldown = 0.25;
+  ball.lastTouchTeam = kicker.team;
+  kicker.kickTimer = 0.34;
+  kicker.passHoldTimer = 0;
+  kicker.root.rotation.y = Math.atan2(dx, dz);
+  audio.playKick(Math.min(0.85, speed / 26));
+}
+
+function updateAI(dt) {
+  if (ball.aiTouchLock > 0) ball.aiTouchLock = Math.max(0, ball.aiTouchLock - dt);
+
+  // Pick closest chaser per team so players actively contest loose balls (never just waiting)
+  let closestRed = null;
+  let closestRedD = Infinity;
+  teammates.forEach((t) => {
+    if (t.role === 'gk') return;
+    const d = Math.hypot(ball.pos.x - t.root.position.x, ball.pos.z - t.root.position.z);
+    if (d < closestRedD) { closestRedD = d; closestRed = t; }
+  });
+
+  let closestWhite = null;
+  let closestWhiteD = Infinity;
+  opponents.forEach((o) => {
+    if (o.role === 'gk') return;
+    const d = Math.hypot(ball.pos.x - o.root.position.x, ball.pos.z - o.root.position.z);
+    if (d < closestWhiteD) { closestWhiteD = d; closestWhite = o; }
+  });
+
+  // --- RED TEAMMATES (Active runs, receiving passes, passing to each other & back to you!) ---
+  teammates.forEach((t, idx) => {
+    if (t.role === 'gk') {
+      const targetX = THREE.MathUtils.clamp(ball.pos.x * 0.28, -3.0, 3.0);
+      const dx = targetX - t.root.position.x;
+      t.vx = THREE.MathUtils.lerp(t.vx, THREE.MathUtils.clamp(dx * 4.5, -5.5, 5.5), dt * 5);
+      t.root.position.x += t.vx * dt;
+      t.root.rotation.y = Math.atan2(ball.pos.x - t.root.position.x, ball.pos.z - t.root.position.z);
+      t.updateAnimation(dt, Math.abs(t.vx), ball.pos);
+      return;
+    }
+
+    const distBall = Math.hypot(ball.pos.x - t.root.position.x, ball.pos.z - t.root.position.z);
+
+    // Check if this Red teammate takes possession of a loose / passed ball
+    if (
+      ball.aiTouchLock <= 0 &&
+      ball.carrier !== 'player' &&
+      ball.carrier !== t &&
+      distBall < 1.35 &&
+      ball.pos.y < 1.25 &&
+      state.goalFreezeTimer <= 0
+    ) {
+      ball.carrier = t;
+      ball.lastTouchTeam = 'red';
+      t.passHoldTimer = 0.65 + Math.random() * 0.55;
+      audio.playTouch();
+    }
+
+    // If this Red teammate currently has the ball: dribble forward, then pass or shoot!
+    if (ball.carrier === t && state.goalFreezeTimer <= 0) {
+      // Dribble toward attacking goal
+      const goalDx = (t.homeX * 0.2) - t.root.position.x;
+      const goalDz = -46 - t.root.position.z;
+      const gd = Math.hypot(goalDx, goalDz) || 1;
+      const dribSpeed = 5.4;
+      t.vx = THREE.MathUtils.lerp(t.vx, (goalDx / gd) * dribSpeed, dt * 5);
+      t.vz = THREE.MathUtils.lerp(t.vz, (goalDz / gd) * dribSpeed, dt * 5);
+      t.root.position.x += t.vx * dt;
+      t.root.position.z += t.vz * dt;
+      t.root.rotation.y = Math.atan2(t.vx, t.vz);
+
+      // Keep ball smoothly at teammate's feet
+      const fx = Math.sin(t.root.rotation.y);
+      const fz = Math.cos(t.root.rotation.y);
+      ball.pos.x = THREE.MathUtils.lerp(ball.pos.x, t.root.position.x + fx * 0.85, Math.min(1, dt * 14));
+      ball.pos.z = THREE.MathUtils.lerp(ball.pos.z, t.root.position.z + fz * 0.85, Math.min(1, dt * 14));
+      ball.vel.set(t.vx, 0, t.vz);
+
+      t.passHoldTimer -= dt;
+      const readyToPass = t.passHoldTimer <= 0 || ball.userCalledPass;
+
+      if (readyToPass) {
+        // 1. If in prime shooting range & user didn't call for pass -> shoot!
+        if (!ball.userCalledPass && t.root.position.z < -31 && Math.abs(t.root.position.x) < 16) {
+          const aimCorner = (Math.random() > 0.5 ? 1 : -1) * (1.8 + Math.random() * 1.4);
+          aiKickBall(t, aimCorner, -PITCH.halfL - 1.5, 22.5, 3.6, aimCorner * -1.1);
+          showBanner('TEAM SHOT', `#${t.number} strikes on goal`, 1.0);
+        } else {
+          // 2. Pass to user if user called for it OR user is open ahead/on the wing
+          const distToUser = Math.hypot(player.pos.x - t.root.position.x, player.pos.z - t.root.position.z);
+          if (ball.userCalledPass || (distToUser > 5 && distToUser < 36 && Math.random() < 0.48)) {
+            const leadX = player.pos.x + player.vel.x * 0.45;
+            const leadZ = player.pos.z + player.vel.z * 0.45;
+            const passSpeed = THREE.MathUtils.clamp(12 + distToUser * 0.35, 13, 21);
+            aiKickBall(t, leadX, leadZ, passSpeed, 0.9);
+            ball.userCalledPass = false;
+            showBanner('PASS', `#${t.number} plays it to you`, 0.95);
+          } else {
+            // 3. Pass to another open Red teammate!
+            const candidates = teammates.filter(
+              (other) => other !== t && other.role !== 'gk' &&
+                Math.hypot(other.root.position.x - t.root.position.x, other.root.position.z - t.root.position.z) > 6
+            );
+            // Prefer teammates further upfield
+            candidates.sort((a, b) => a.root.position.z - b.root.position.z);
+            const target = candidates[Math.floor(Math.random() * Math.min(3, candidates.length))];
+            if (target) {
+              const d = Math.hypot(target.root.position.x - t.root.position.x, target.root.position.z - t.root.position.z);
+              aiKickBall(
+                t,
+                target.root.position.x + target.vx * 0.35,
+                target.root.position.z + target.vz * 0.35 - 1.5,
+                THREE.MathUtils.clamp(12 + d * 0.36, 13, 21),
+                1.0
+              );
+            }
+          }
+        }
+      }
+
+      t.updateAnimation(dt, Math.hypot(t.vx, t.vz), ball.pos);
+      return;
+    }
+
+    // Off-the-ball active movement (never static!)
+    const waveX = Math.sin(elapsed * 0.85 + idx * 1.4) * 3.8;
+    const waveZ = Math.cos(elapsed * 0.72 + idx * 1.1) * 3.2;
+
+    let tx = t.homeX + waveX;
+    let tz = t.homeZ + waveZ;
+    let maxS = 5.2;
+
+    // Closest teammate chases loose/opponent ball actively
+    if (t === closestRed && ball.carrier !== 'player' && (!ball.carrier || ball.carrier.team === 'white')) {
+      tx = ball.pos.x;
+      tz = ball.pos.z;
+      maxS = 6.6;
+    } else if (t.role === 'st') {
+      tx = THREE.MathUtils.clamp(ball.pos.x * 0.3 + 2.5 + waveX * 0.7, -9, 10);
+      tz = THREE.MathUtils.clamp(ball.pos.z - 11 + waveZ * 0.5, -45, -18);
+      maxS = 6.2;
+    } else if (t.role === 'rw') {
+      tx = THREE.MathUtils.clamp(17.5 + waveX * 0.6, 10, 29);
+      tz = THREE.MathUtils.clamp(ball.pos.z - 7 + waveZ * 0.6, -44, -8);
+      maxS = 6.0;
+    } else if (t.role === 'cam') {
+      tx = THREE.MathUtils.clamp(ball.pos.x * 0.5 + 5 + waveX * 0.7, -14, 14);
+      tz = THREE.MathUtils.clamp(ball.pos.z - 2 + waveZ * 0.6, -38, 0);
+      maxS = 5.6;
+    } else if (t.role === 'cm' || t.role === 'cdm') {
+      tx = THREE.MathUtils.clamp(t.homeX + ball.pos.x * 0.28 + waveX * 0.6, -22, 22);
+      tz = THREE.MathUtils.clamp(ball.pos.z + 9 + waveZ * 0.5, -28, 22);
+    } else if (t.role === 'lb' || t.role === 'rb') {
+      tx = THREE.MathUtils.clamp(t.homeX + waveX * 0.5, -29, 29);
+      tz = THREE.MathUtils.clamp(ball.pos.z + 11 + waveZ * 0.5, -26, 28);
+    } else {
+      tx = THREE.MathUtils.clamp(t.homeX + ball.pos.x * 0.25 + waveX * 0.4, -20, 20);
+      tz = THREE.MathUtils.clamp(ball.pos.z + 22, -6, 36);
+    }
+
+    const dx = tx - t.root.position.x;
+    const dz = tz - t.root.position.z;
+    const d = Math.hypot(dx, dz);
+    if (d > 0.55) {
+      t.vx = THREE.MathUtils.lerp(t.vx, (dx / d) * Math.min(maxS, d * 1.8), dt * 4.2);
+      t.vz = THREE.MathUtils.lerp(t.vz, (dz / d) * Math.min(maxS, d * 1.8), dt * 4.2);
+    } else {
+      t.vx *= 0.86;
+      t.vz *= 0.86;
+    }
+
+    t.root.position.x = THREE.MathUtils.clamp(t.root.position.x + t.vx * dt, -PITCH.halfW + 1, PITCH.halfW - 1);
+    t.root.position.z = THREE.MathUtils.clamp(t.root.position.z + t.vz * dt, -PITCH.halfL + 1, PITCH.halfL - 1);
+
+    const speed = Math.hypot(t.vx, t.vz);
+    const targetRot = speed > 0.6
+      ? Math.atan2(t.vx, t.vz)
+      : Math.atan2(ball.pos.x - t.root.position.x, ball.pos.z - t.root.position.z);
+    t.root.rotation.y = targetRot;
+    t.updateAnimation(dt, speed, ball.pos);
+  });
+
+  // --- WHITE OPPONENTS (Bright kit: active pressing, intercepting, and counter-passing!) ---
+  opponents.forEach((o, idx) => {
+    if (o.role === 'gk') {
+      const targetX = THREE.MathUtils.clamp(ball.pos.x * 0.34, -3.2, 3.2);
+      const dx = targetX - o.root.position.x;
+      o.vx = THREE.MathUtils.lerp(o.vx, THREE.MathUtils.clamp(dx * 5.2, -6.5, 6.5), dt * 6);
+      o.root.position.x += o.vx * dt;
+      o.root.rotation.y = Math.atan2(ball.pos.x - o.root.position.x, ball.pos.z - o.root.position.z);
+
+      const distToBall = Math.hypot(ball.pos.x - o.root.position.x, ball.pos.z - o.root.position.z);
+      if (ball.vel.z < -8 && distToBall < 1.95 && ball.pos.y < 2.25 && o.diveTimer <= 0 && ball.shotCooldown > 0.0) {
+        o.diveDir = ball.pos.x > o.root.position.x ? -1 : 1;
+        o.diveTimer = 0.65;
+        ball.vel.z = Math.abs(ball.vel.z) * 0.48;
+        ball.vel.x += (ball.pos.x > o.root.position.x ? 1 : -1) * 6.5;
+        ball.vel.y = 3.2;
+        ball.carrier = null;
+        audio.playKick(0.65);
+        showBanner('SAVED', 'Keeper got a hand to it', 1.3);
+      }
+
+      o.updateAnimation(dt, Math.abs(o.vx), ball.pos);
+      return;
+    }
+
+    const distBall = Math.hypot(ball.pos.x - o.root.position.x, ball.pos.z - o.root.position.z);
+
+    // Opponent wins/controls loose ball or intercepts
+    if (
+      ball.aiTouchLock <= 0 &&
+      ball.carrier !== o &&
+      distBall < 1.15 &&
+      ball.pos.y < 1.1 &&
+      state.goalFreezeTimer <= 0
+    ) {
+      if (ball.carrier === 'player') {
+        // Clean tackle poke off player
+        const awayDir = new THREE.Vector3(o.root.position.x - player.pos.x, 0, o.root.position.z - player.pos.z).normalize();
+        ball.vel.set(awayDir.x * 5.2, 0.8, awayDir.z * 5.2 + 4.5);
+        ball.carrier = null;
+        ball.shotCooldown = 0.42;
+        ball.aiTouchLock = 0.3;
+        o.kickTimer = 0.3;
+        audio.playTouch();
+      } else {
+        ball.carrier = o;
+        ball.lastTouchTeam = 'white';
+        o.passHoldTimer = 0.6 + Math.random() * 0.65;
+        audio.playTouch();
+      }
+    }
+
+    // If White opponent currently has the ball: dribble south & pass to White teammates!
+    if (ball.carrier === o && state.goalFreezeTimer <= 0) {
+      const dribSpeed = 5.1;
+      const tx = o.homeX * 0.35;
+      const tz = 44;
+      const dx = tx - o.root.position.x;
+      const dz = tz - o.root.position.z;
+      const d = Math.hypot(dx, dz) || 1;
+      o.vx = THREE.MathUtils.lerp(o.vx, (dx / d) * dribSpeed, dt * 4.8);
+      o.vz = THREE.MathUtils.lerp(o.vz, (dz / d) * dribSpeed, dt * 4.8);
+      o.root.position.x += o.vx * dt;
+      o.root.position.z += o.vz * dt;
+      o.root.rotation.y = Math.atan2(o.vx, o.vz);
+
+      const fx = Math.sin(o.root.rotation.y);
+      const fz = Math.cos(o.root.rotation.y);
+      ball.pos.x = THREE.MathUtils.lerp(ball.pos.x, o.root.position.x + fx * 0.85, Math.min(1, dt * 14));
+      ball.pos.z = THREE.MathUtils.lerp(ball.pos.z, o.root.position.z + fz * 0.85, Math.min(1, dt * 14));
+      ball.vel.set(o.vx, 0, o.vz);
+
+      o.passHoldTimer -= dt;
+      if (o.passHoldTimer <= 0) {
+        const mates = opponents.filter(
+          (m) => m !== o && m.role !== 'gk' &&
+            Math.hypot(m.root.position.x - o.root.position.x, m.root.position.z - o.root.position.z) > 6
+        );
+        mates.sort((a, b) => b.root.position.z - a.root.position.z);
+        const target = mates[Math.floor(Math.random() * Math.min(3, mates.length))];
+        if (target) {
+          const md = Math.hypot(target.root.position.x - o.root.position.x, target.root.position.z - o.root.position.z);
+          aiKickBall(
+            o,
+            target.root.position.x + target.vx * 0.35,
+            target.root.position.z + target.vz * 0.35 + 1.5,
+            THREE.MathUtils.clamp(12 + md * 0.34, 13, 20),
+            1.0
+          );
+        }
+      }
+
+      o.updateAnimation(dt, Math.hypot(o.vx, o.vz), ball.pos);
+      return;
+    }
+
+    // Active defending & dynamic counter-attacking runs
+    const waveX = Math.sin(elapsed * 0.9 + idx * 1.7) * 3.4;
+    const waveZ = Math.cos(elapsed * 0.78 + idx * 1.3) * 3.0;
+    let tx = o.homeX + waveX;
+    let tz = o.homeZ + waveZ;
+    let speedLimit = 4.6;
+
+    if (o === closestWhite && (!ball.carrier || ball.carrier === 'player' || ball.carrier.team === 'red')) {
+      // Closest defender actively closes down the ball
+      tx = ball.pos.x * 0.94;
+      tz = ball.pos.z - 1.6;
+      speedLimit = 5.6;
+    } else if (o.role === 'rb') {
+      tx = THREE.MathUtils.clamp(ball.pos.x * 0.88 + 2.4, -26, 8);
+      tz = THREE.MathUtils.clamp(ball.pos.z - 3.6 + waveZ * 0.4, -44, 6);
+      speedLimit = 5.3;
+    } else if (o.role === 'cdm') {
+      tx = THREE.MathUtils.clamp(ball.pos.x * 0.72 + 5.2 + waveX * 0.5, -18, 18);
+      tz = THREE.MathUtils.clamp(ball.pos.z - 5.2 + waveZ * 0.5, -40, 12);
+      speedLimit = 4.9;
+    } else if (o.role === 'cb') {
+      tx = THREE.MathUtils.clamp(o.homeX * 0.55 + ball.pos.x * 0.45, -14, 14);
+      tz = THREE.MathUtils.clamp(Math.min(-28, ball.pos.z - 7.5), -45, -16);
+      speedLimit = 4.7;
+    } else if (ball.carrier && ball.carrier.team === 'white') {
+      // Support counter-attack upfield
+      tx = THREE.MathUtils.clamp(o.homeX + waveX, -28, 28);
+      tz = THREE.MathUtils.clamp(ball.pos.z + 12 + waveZ, -20, 38);
+      speedLimit = 5.4;
+    }
+
+    const dx = tx - o.root.position.x;
+    const dz = tz - o.root.position.z;
+    const d = Math.hypot(dx, dz);
+    if (d > 0.55) {
+      o.vx = THREE.MathUtils.lerp(o.vx, (dx / d) * Math.min(speedLimit, d * 1.7), dt * 4.2);
+      o.vz = THREE.MathUtils.lerp(o.vz, (dz / d) * Math.min(speedLimit, d * 1.7), dt * 4.2);
+    } else {
+      o.vx *= 0.86;
+      o.vz *= 0.86;
+    }
+
+    o.root.position.x = THREE.MathUtils.clamp(o.root.position.x + o.vx * dt, -PITCH.halfW + 1, PITCH.halfW - 1);
+    o.root.position.z = THREE.MathUtils.clamp(o.root.position.z + o.vz * dt, -PITCH.halfL + 1, PITCH.halfL - 1);
+
+    const speed = Math.hypot(o.vx, o.vz);
+    o.root.rotation.y = speed > 0.65
+      ? Math.atan2(o.vx, o.vz)
+      : Math.atan2(ball.pos.x - o.root.position.x, ball.pos.z - o.root.position.z);
+    o.updateAnimation(dt, speed, ball.pos);
+  });
+
+  // Soft player-to-player separation so characters never overlap or clip into each other
+  const allActors = [...teammates, ...opponents];
+  const minSep = 1.5;
+  for (let i = 0; i < allActors.length; i++) {
+    for (let j = i + 1; j < allActors.length; j++) {
+      const a = allActors[i].root.position;
+      const b = allActors[j].root.position;
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.001 && d < minSep) {
+        const push = (minSep - d) * 0.5;
+        const nx = dx / d;
+        const nz = dz / d;
+        a.x -= nx * push;
+        a.z -= nz * push;
+        b.x += nx * push;
+        b.z += nz * push;
+      }
+    }
+  }
+}
+
+function updateCamera(elapsed, dt) {
+  const speed = Math.hypot(player.vel.x, player.vel.z);
+  const speedNorm = Math.min(1, speed / 9.0);
+
+  // Smooth auto-focus on the ball whenever the user is NOT actively swiping/looking around
+  if (state.mode === 'playing') {
+    const isActivelySwiping = draggingLook || lookTouchId !== null;
+    if (!isActivelySwiping && player.manualLookTimer > 0) {
+      player.manualLookTimer = Math.max(0, player.manualLookTimer - dt);
+    }
+
+    if (!isActivelySwiping && player.manualLookTimer <= 0) {
+      const dx = ball.pos.x - player.pos.x;
+      const dz = ball.pos.z - player.pos.z;
+      const horizDist = Math.hypot(dx, dz);
+
+      if (horizDist > 0.35) {
+        const targetYaw = Math.atan2(-dx, -dz);
+        let diff = targetYaw - player.yaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+
+        // Faster smooth tracking when ball is further away, gentler when dribbling right at feet
+        const yawRate = horizDist > 3.0 ? 5.2 : 3.2;
+        player.yaw += diff * Math.min(1, dt * yawRate);
+
+        // Keep ball comfortably framed without staring straight into the ground when dribbling
+        const dy = (ball.pos.y + 0.35) - 1.62;
+        const rawPitch = Math.atan2(dy, Math.max(2.8, horizDist));
+        const targetPitch = THREE.MathUtils.clamp(rawPitch, -0.34, 0.28);
+        player.pitch = THREE.MathUtils.lerp(player.pitch, targetPitch, Math.min(1, dt * 4.2));
+      }
+    }
+  }
+
+  let bobY = 0;
+  let bobX = 0;
+  if (!reducedMotion && state.mode === 'playing') {
+    bobY = Math.abs(Math.sin(player.stepPhase)) * 0.065 * speedNorm;
+    bobX = Math.cos(player.stepPhase) * 0.03 * speedNorm;
+  } else if (!reducedMotion && state.mode === 'start') {
+    // Subtle natural breathing on title screen live view
+    bobY = Math.sin(elapsed * 1.4) * 0.025;
+    bobX = Math.cos(elapsed * 0.9) * 0.015;
+  }
+
+  let shakeX = 0;
+  let shakeY = 0;
+  if (player.camShake > 0.001) {
+    player.camShake = Math.max(0, player.camShake - dt * 1.2);
+    shakeX = (Math.random() - 0.5) * player.camShake;
+    shakeY = (Math.random() - 0.5) * player.camShake;
+  }
+
+  camera.position.set(player.pos.x + bobX + shakeX, 1.62 + bobY + shakeY, player.pos.z);
+
+  const euler = new THREE.Euler(player.pitch, player.yaw, player.camBank, 'YXZ');
+  camera.quaternion.setFromEuler(euler);
+}
+
+// --- Main Loop ---
+let lastTimeMs = performance.now();
+let elapsed = 0;
+
+function animate(nowMs = performance.now()) {
+  requestAnimationFrame(animate);
+  const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastTimeMs) / 1000));
+  lastTimeMs = nowMs;
+  elapsed += dt;
+
+  env.update(dt, elapsed);
+
+  if (state.mode === 'playing') {
+    state.clockSec += dt;
+    clockEl.textContent = formatClock(state.clockSec);
+
+    updatePlayer(dt);
+    updateBall(dt);
+    updateAI(dt);
+
+    if (state.goalFreezeTimer > 0) {
+      state.goalFreezeTimer -= dt;
+      if (state.goalFreezeTimer <= 0) {
+        resetPlayPositions(false);
+        audio.playWhistle(false);
+      }
+    }
+  } else {
+    // Gentle idle animation on title / pause screen so the world stays alive
+    ballMesh.position.copy(ball.pos);
+    ballShadow.position.set(ball.pos.x, 0.03, ball.pos.z);
+    teammates.forEach((t) => t.updateAnimation(dt, 0.25));
+    opponents.forEach((o) => o.updateAnimation(dt, 0.25));
+  }
+
+  if (state.bannerTimer > 0) {
+    state.bannerTimer -= dt;
+    if (state.bannerTimer <= 0) {
+      eventBanner.hidden = true;
+    }
+  }
+
+  updateCamera(elapsed, dt);
+  post.composer.render();
+}
+
+// Hide loading screen once first frame is ready
+requestAnimationFrame(() => {
+  loadingScreen.classList.add('is-hidden');
+  setTimeout(() => { loadingScreen.style.display = 'none'; }, 380);
+});
+
+animate();

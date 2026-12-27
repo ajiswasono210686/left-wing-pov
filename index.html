@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Left Wing POV</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23efd21d' stroke='%231b1d20' stroke-width='2'/%3E%3Cpath d='M8 14l8-6 8 6-3 8H11z' fill='%23c81d62'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <main class="app-shell">
+    <canvas id="game-canvas" aria-label="First-person left wing football game view"></canvas>
+
+    <!-- First-person photographic player hands overlay synced to stride -->
+    <div id="pov-hands" class="pov-hands" aria-hidden="true">
+      <img id="pov-hand-left" class="pov-hand pov-hand-left" src="/pov-hand-left.png" width="550" height="756" alt="" />
+      <img id="pov-hand-right" class="pov-hand pov-hand-right" src="/pov-hand-right.png" width="757" height="839" alt="" />
+    </div>
+
+    <!-- HUD shown during active play -->
+    <header class="hud-top" id="hud-top" hidden>
+      <section class="scoreboard" aria-label="Match score and clock">
+        <div class="team-chip">
+          <span class="kit-swatch kit-red" aria-hidden="true"></span>
+          <span class="team-code">RED</span>
+          <strong id="score-red" class="score-num">0</strong>
+        </div>
+        <span class="score-sep" aria-hidden="true">:</span>
+        <div class="team-chip">
+          <strong id="score-blue" class="score-num">0</strong>
+          <span class="team-code">WHT</span>
+          <span class="kit-swatch kit-white" aria-hidden="true"></span>
+        </div>
+        <time id="match-clock" class="clock" aria-live="off">00:00</time>
+      </section>
+
+      <nav class="hud-actions" aria-label="Game controls">
+        <button type="button" id="btn-touch" class="hud-btn" aria-pressed="true" title="Toggle on-screen buttons">
+          Buttons On
+        </button>
+        <button type="button" id="btn-cam" class="hud-btn" aria-pressed="false" title="Toggle GoPro pure view (C)">
+          GoPro View
+        </button>
+        <button type="button" id="btn-sound" class="hud-btn" aria-pressed="true" aria-label="Mute or unmute sound">
+          Sound On
+        </button>
+        <button type="button" id="btn-reset" class="hud-btn" title="Reset kickoff (R)">
+          Reset
+        </button>
+        <button type="button" id="btn-pause" class="hud-btn" aria-label="Pause match">
+          Pause
+        </button>
+      </nav>
+    </header>
+
+    <!-- Subtle reticle dot -->
+    <div id="reticle" class="reticle" aria-hidden="true" hidden></div>
+
+    <!-- Transient match event banner (GOAL / SAVED / OUT / ASSIST) -->
+    <div id="event-banner" class="event-banner" role="status" aria-live="polite" hidden>
+      <strong id="event-title">GOAL</strong>
+      <span id="event-sub">Left Wing Curl</span>
+    </div>
+
+    <!-- Bottom meters & minimal key hints -->
+    <div id="hud-bottom" class="hud-bottom" hidden>
+      <div class="meters">
+        <div class="meter-row" id="power-wrap" hidden>
+          <span class="meter-label" id="power-label">SHOT</span>
+          <div class="meter-track" role="progressbar" aria-label="Action power" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="power-bar-role">
+            <div id="power-fill" class="meter-fill meter-power"></div>
+          </div>
+        </div>
+        <div class="meter-row">
+          <span class="meter-label">SPRINT</span>
+          <div class="meter-track" role="progressbar" aria-label="Stamina" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" id="stamina-bar-role">
+            <div id="stamina-fill" class="meter-fill meter-stamina"></div>
+          </div>
+        </div>
+      </div>
+
+      <p class="key-hint" id="key-hint">
+        <kbd>WASD</kbd> Move
+        <kbd>Shift</kbd> Sprint
+        <kbd>Hold LMB / Space</kbd> Shoot
+        <kbd>Hold E</kbd> Pass
+        <kbd>Hold Q</kbd> Cross
+        <kbd>F</kbd> Cut In
+        <kbd>C</kbd> GoPro
+      </p>
+    </div>
+
+    <!-- Touch controls for mobile / tablet -->
+    <div id="touch-controls" class="touch-controls" hidden>
+      <div class="touch-stick-zone" id="touch-move-zone" aria-label="Movement joystick">
+        <div class="touch-stick-base">
+          <div class="touch-stick-knob" id="touch-stick-knob"></div>
+        </div>
+      </div>
+      <div class="touch-actions">
+        <button type="button" id="touch-sprint" class="touch-btn">Sprint</button>
+        <button type="button" id="touch-pass" class="touch-btn">Pass / Call</button>
+        <button type="button" id="touch-cross" class="touch-btn">Cross</button>
+        <button type="button" id="touch-shoot" class="touch-btn touch-btn-primary">Shoot</button>
+      </div>
+    </div>
+
+    <!-- Start / Pause overlay -->
+    <section id="overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="overlay-title">
+      <div class="overlay-inner">
+        <h1 id="overlay-title" class="overlay-title">Left Wing POV</h1>
+        <p id="overlay-desc" class="overlay-desc">
+          First-person 11v11 grass pitch match from the left touchline. Dribble wide, cut inside, cross, or curl into the far corner.
+        </p>
+        <div class="overlay-controls-list">
+          <span><kbd>WASD</kbd> Run</span>
+          <span><kbd>Shift</kbd> Sprint</span>
+          <span><kbd>Swipe / Mouse</kbd> Look</span>
+          <span><kbd>Click / Space</kbd> Shoot</span>
+          <span><kbd>E</kbd> Pass</span>
+          <span><kbd>Q</kbd> Cross</span>
+          <span><kbd>F</kbd> Stepover</span>
+        </div>
+        <div class="overlay-buttons">
+          <button type="button" id="btn-start" class="btn-primary">Kick Off</button>
+          <button type="button" id="btn-resume" class="btn-primary" hidden>Resume Match</button>
+          <button type="button" id="btn-overlay-reset" class="btn-secondary" hidden>Restart Pitch</button>
+        </div>
+        <p id="status-msg" class="status-msg" role="alert" hidden></p>
+      </div>
+    </section>
+
+    <!-- Loading state -->
+    <section id="loading-screen" class="loading-screen" aria-live="polite">
+      <p class="loading-label">Preparing grass pitch and daylight rig...</p>
+    </section>
+  </main>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
