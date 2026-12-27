@@ -93,7 +93,7 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = false; // Crisp contact shadows active; dynamic shadow map toggled in High quality
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.2;
+renderer.toneMappingExposure = 0.96; // Richer darker overcast contrast in low/smooth graphics mode
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
@@ -102,7 +102,7 @@ const scene = new THREE.Scene();
 const pmremGenerator = new THREE.PMREMGenerator(renderer);
 const envRoom = new RoomEnvironment();
 scene.environment = pmremGenerator.fromScene(envRoom, 0.04).texture;
-scene.environmentIntensity = 0.42;
+scene.environmentIntensity = 0.24; // Balanced darker tone in smooth mode (raised to 0.42 in High)
 envRoom.dispose();
 pmremGenerator.dispose();
 
@@ -241,6 +241,7 @@ const state = {
   goproPure: false,
   chargeAction: null, // null | 'shot' | 'pass' | 'cross' | 'head'
   chargePower: 0,
+  chargeLoft: false, // true when Pass/Cross button is swiped upward -> lobbed/lambung
   handKickRecoil: 0,
   goalFreezeTimer: 0,
   bannerTimer: 0,
@@ -326,6 +327,8 @@ function resetPlayPositions(resetScore = false) {
     t.kickTimer = 0;
     t.headerTimer = 0;
     t.diveTimer = 0;
+    t.holdingBall = false;
+    t.holdingBallOverhead = false;
     t.root.rotation.y = Math.PI;
   });
 
@@ -336,13 +339,15 @@ function resetPlayPositions(resetScore = false) {
     o.kickTimer = 0;
     o.headerTimer = 0;
     o.diveTimer = 0;
+    o.holdingBall = false;
+    o.holdingBallOverhead = false;
     o.root.rotation.y = 0;
   });
 
   cancelCharge();
 }
 
-function startCharge(action) {
+function startCharge(action, isLofted = false) {
   if (state.mode !== 'playing') return;
   if (action === 'pass' && getBallDistance() > 3.1) {
     // When away from the ball, Pass immediately calls for a pass from Red teammates
@@ -352,13 +357,14 @@ function startCharge(action) {
   }
   state.chargeAction = action;
   state.chargePower = action === 'head' ? 0.35 : 0.2;
+  state.chargeLoft = isLofted;
   powerWrap.hidden = false;
   powerFill.classList.remove('mode-pass', 'mode-cross', 'mode-head');
   if (action === 'pass') {
-    powerLabel.textContent = 'PASS';
+    powerLabel.textContent = isLofted ? 'PASS ↑' : 'PASS';
     powerFill.classList.add('mode-pass');
   } else if (action === 'cross') {
-    powerLabel.textContent = 'CROSS';
+    powerLabel.textContent = isLofted ? 'CROSS ↑' : 'CROSS';
     powerFill.classList.add('mode-cross');
   } else if (action === 'head') {
     powerLabel.textContent = 'HEAD';
@@ -374,6 +380,7 @@ function startCharge(action) {
 function cancelCharge() {
   state.chargeAction = null;
   state.chargePower = 0;
+  state.chargeLoft = false;
   powerWrap.hidden = true;
   powerFill.style.width = '0%';
   powerBarRole.setAttribute('aria-valuenow', '0');
@@ -384,11 +391,12 @@ function releaseCharge(expectedAction = null) {
   if (expectedAction && state.chargeAction !== expectedAction) return;
   const action = state.chargeAction;
   const power = state.chargePower;
+  const isLofted = state.chargeLoft;
   cancelCharge();
 
   if (action === 'shot') triggerShot(power);
-  else if (action === 'pass') triggerPass(power);
-  else if (action === 'cross') triggerCross(power);
+  else if (action === 'pass') triggerPass(power, isLofted);
+  else if (action === 'cross') triggerCross(power, isLofted);
   else if (action === 'head') triggerHeader(power);
 }
 
@@ -488,7 +496,7 @@ function triggerShot(powerNorm) {
   audio.playKick(p);
 }
 
-function triggerPass(powerNorm = 0.55) {
+function triggerPass(powerNorm = 0.55, isLofted = false) {
   // If user doesn't have the ball, calling Pass signals Red teammates to pass back to you!
   if (getBallDistance() > 3.2) {
     ball.userCalledPass = true;
@@ -505,16 +513,17 @@ function triggerPass(powerNorm = 0.55) {
   const aim = getAimForward();
   const horiz = new THREE.Vector3(aim.x, 0, aim.z).normalize();
 
-  // Pick red teammate best aligned with aim direction
+  // Pick red teammate best aligned with aim direction (wider range when lofted)
+  const maxDist = isLofted ? 76 : 54;
   let best = null;
   let bestScore = -Infinity;
   teammates.forEach((t) => {
     if (t.role === 'gk') return;
     const to = new THREE.Vector3(t.root.position.x - player.pos.x, 0, t.root.position.z - player.pos.z);
     const d = to.length();
-    if (d < 3 || d > 54) return;
+    if (d < 3 || d > maxDist) return;
     const align = to.normalize().dot(horiz);
-    const score = align * 2.4 - d * 0.014;
+    const score = align * 2.4 - d * 0.012;
     if (score > bestScore) {
       bestScore = score;
       best = t;
@@ -529,12 +538,11 @@ function triggerPass(powerNorm = 0.55) {
       ).normalize()
     : horiz;
 
-  // Power bar scales pass from short crisp ground pass to lofted long switch pass across the pitch!
-  const isLongPass = p > 0.62;
-  const passSpeed = isLongPass ? 20 + (p - 0.62) * 34 : 11.5 + p * 14.5;
+  // Swipe up -> lobbed/lambung pass; no swipe up -> flat driven ground pass (mendatar)
+  const passSpeed = isLofted ? 15.5 + p * 16.0 : 12.0 + p * 16.5;
   ball.vel.copy(targetDir).multiplyScalar(passSpeed);
-  ball.vel.y = isLongPass ? 3.8 + (p - 0.62) * 11.5 : 0.6 + p * 1.6;
-  ball.spin.set(0, isLongPass ? (player.pos.x < 0 ? 1.8 : -1.8) : 0, 0);
+  ball.vel.y = isLofted ? 5.6 + p * 4.8 : 0.22 + p * 0.48;
+  ball.spin.set(0, isLofted ? (player.pos.x < 0 ? 1.8 : -1.8) : 0, 0);
   ball.shotCooldown = 0.38;
   ball.lastTouchTeam = 'red';
   ball.carrier = null;
@@ -542,13 +550,12 @@ function triggerPass(powerNorm = 0.55) {
   state.handKickRecoil = 0.7;
   povLimbs.triggerKick();
   audio.playKick(0.35 + p * 0.5);
-  if (isLongPass) showBanner('LONG PASS', 'Switch of play', 0.9);
+  if (isLofted) showBanner('PASS LAMBUNG', 'Lofted pass', 0.95);
 }
 
-function triggerCross(powerNorm = 0.65) {
+function triggerCross(powerNorm = 0.65, isLofted = false) {
   if (getBallDistance() > 3.1) return;
   const p = Math.max(0.2, Math.min(1.0, powerNorm));
-  // Low power = near-post whipped cross; high power = long sweeping cross all the way to the far post
   const targetX = -5.0 + p * 18.0;
   const targetZ = -39.5 - p * 6.5;
   const target = new THREE.Vector3(targetX, 0, targetZ);
@@ -557,10 +564,13 @@ function triggerCross(powerNorm = 0.65) {
   const dist = Math.max(8, to.length());
   to.normalize();
 
-  const speed = THREE.MathUtils.clamp(13.5 + p * 17.5 + dist * 0.14, 15, 32);
+  // Swipe up -> high arcing cross (lambung); no swipe up -> crisp low driven cross (mendatar)
+  const speed = isLofted
+    ? THREE.MathUtils.clamp(14.0 + p * 16.5 + dist * 0.14, 15, 31)
+    : THREE.MathUtils.clamp(15.5 + p * 16.5 + dist * 0.1, 16, 32);
   ball.vel.copy(to).multiplyScalar(speed);
-  ball.vel.y = 5.0 + p * 6.2;
-  ball.spin.set(0, 3.2 + p * 3.4, 0); // In-swinging whip from left touchline
+  ball.vel.y = isLofted ? 6.2 + p * 5.2 : 0.45 + p * 0.85;
+  ball.spin.set(0, isLofted ? 3.2 + p * 3.4 : 2.2 + p * 2.0, 0);
   ball.shotCooldown = 0.4;
   ball.lastTouchTeam = 'red';
   ball.carrier = null;
@@ -568,7 +578,7 @@ function triggerCross(powerNorm = 0.65) {
   state.handKickRecoil = 0.85;
   povLimbs.triggerKick();
   audio.playKick(0.45 + p * 0.5);
-  showBanner('CROSS', p > 0.7 ? 'Long sweeping cross' : 'Whipped into the box', 1.1);
+  showBanner(isLofted ? 'CROSS LAMBUNG' : 'CROSS DATAR', isLofted ? 'High sweeping cross' : 'Low driven cross', 1.1);
 }
 
 function triggerCutIn() {
@@ -613,6 +623,9 @@ function applyGraphicsQuality(quality) {
   renderer.setPixelRatio(isHigh ? Math.min(window.devicePixelRatio || 1, 1.5) : 1);
   renderer.shadowMap.enabled = isHigh;
   renderer.shadowMap.needsUpdate = true;
+  // Slightly darker exposure & calmer IBL in Smooth mode so the pitch never looks washed out without shadows
+  renderer.toneMappingExposure = isHigh ? 1.18 : 0.96;
+  scene.environmentIntensity = isHigh ? 0.42 : 0.24;
   if (btnGfxSmooth && btnGfxHigh) {
     btnGfxSmooth.classList.toggle('is-active', !isHigh);
     btnGfxSmooth.setAttribute('aria-pressed', String(!isHigh));
@@ -889,9 +902,9 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Space' && !state.chargeAction) {
     startCharge('shot');
   } else if (e.code === 'KeyE' && !state.chargeAction) {
-    startCharge('pass');
+    startCharge('pass', e.shiftKey);
   } else if (e.code === 'KeyQ' && !state.chargeAction) {
-    startCharge('cross');
+    startCharge('cross', e.shiftKey);
   } else if ((e.code === 'KeyH' || e.code === 'KeyV') && !state.chargeAction) {
     startCharge('head');
   } else if (e.code === 'KeyF') {
@@ -988,17 +1001,40 @@ if (touchMoveZone) {
   touchSprintBtn.addEventListener('pointerup', endSprint);
   touchSprintBtn.addEventListener('pointercancel', endSprint);
 
-  // Independent chargeable multi-touch action buttons (Pass / Call, Cross, Shoot)
+  // Independent chargeable multi-touch action buttons (Pass / Call, Cross, Shoot, Head)
+  // Pass & Cross support swipe-up while holding to toggle lobbed (lambung) vs flat (mendatar)!
   const bindChargeButton = (btn, action) => {
     let activeId = null;
+    let startX = 0;
+    let startY = 0;
+    const supportsLoftSwipe = action === 'pass' || action === 'cross';
+
     btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       e.stopPropagation();
       activeId = e.pointerId;
+      startX = e.clientX;
+      startY = e.clientY;
       btn.setPointerCapture?.(e.pointerId);
       btn.classList.add('is-pressed');
-      startCharge(action);
+      startCharge(action, false);
     });
+
+    if (supportsLoftSwipe) {
+      btn.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== activeId || state.chargeAction !== action) return;
+        // Visual upward swipe (accounts for CSS 90deg rotated landscape)
+        const upSwipe = state.isRotatedLandscape ? (e.clientX - startX) : (startY - e.clientY);
+        const loftNow = upSwipe >= 24;
+        if (loftNow !== state.chargeLoft && (loftNow || upSwipe < 14)) {
+          state.chargeLoft = loftNow;
+          powerLabel.textContent = action === 'pass'
+            ? (loftNow ? 'PASS ↑' : 'PASS')
+            : (loftNow ? 'CROSS ↑' : 'CROSS');
+        }
+      });
+    }
+
     const endCharge = (e) => {
       if (e.pointerId !== activeId) return;
       e.stopPropagation();
@@ -1425,9 +1461,15 @@ function updateRestart(dt) {
   if (!r) return false;
   r.timer -= dt;
 
-  // Keep ball positioned cleanly during brief set-piece setup
-  if (r.type === 'throwin') {
-    ball.pos.set(r.x, 1.95, r.z);
+  // Keep ball positioned cleanly in taker's hands or on the turf during set-piece setup
+  if (r.type === 'throwin' && r.taker && r.taker !== 'player') {
+    r.taker.holdingBallOverhead = true;
+    const fy = r.taker.root.rotation.y;
+    ball.pos.set(
+      r.taker.root.position.x + Math.sin(fy) * 0.14,
+      1.88,
+      r.taker.root.position.z + Math.cos(fy) * 0.14
+    );
   } else {
     ball.pos.set(r.x, BALL_RADIUS, r.z);
   }
@@ -1442,6 +1484,7 @@ function updateRestart(dt) {
     const taker = r.taker;
     const team = r.team;
     const mates = team === 'red' ? teammates : opponents;
+    if (taker && taker !== 'player') taker.holdingBallOverhead = false;
     state.restart = null;
 
     if (r.type === 'goalkick' && taker) {
@@ -1529,17 +1572,24 @@ function updateAI(dt) {
   // --- RED TEAMMATES (Active runs, GK catch & punt, long passes, crosses, headers & shooting!) ---
   teammates.forEach((t, idx) => {
     if (t.role === 'gk') {
-      // If Red GK is holding the ball in hands -> walk slightly forward then launch a long goal kick / drop-kick!
+      // If Red GK is holding the ball in hands -> cradle tightly against chest, then launch a long goal kick!
       if (ball.carrier === t && state.goalFreezeTimer <= 0) {
+        t.holdingBall = true;
         t.gkHoldTimer = (t.gkHoldTimer || 0) - dt;
         t.vx = THREE.MathUtils.lerp(t.vx, 0, dt * 6);
         t.vz = THREE.MathUtils.lerp(t.vz, t.root.position.z > 44.5 ? -2.2 : 0, dt * 5);
         t.root.position.z += t.vz * dt;
         t.root.rotation.y = Math.PI;
-        ball.pos.set(t.root.position.x, 1.24, t.root.position.z - 0.42);
+        const fy = t.root.rotation.y;
+        ball.pos.set(
+          t.root.position.x + Math.sin(fy) * 0.24,
+          1.08,
+          t.root.position.z + Math.cos(fy) * 0.24
+        );
         ball.vel.set(0, 0, 0);
 
         if (t.gkHoldTimer <= 0) {
+          t.holdingBall = false;
           const targetX = Math.random() < 0.6 ? player.pos.x : (Math.random() - 0.5) * 32;
           const targetZ = Math.random() < 0.6 ? player.pos.z - 4 : -10 - Math.random() * 14;
           aiKickBall(t, targetX, targetZ, 29 + Math.random() * 4, 9.6, 0);
@@ -1548,6 +1598,7 @@ function updateAI(dt) {
         t.updateAnimation(dt, Math.abs(t.vz), ball.pos);
         return;
       }
+      t.holdingBall = false;
 
       const targetX = THREE.MathUtils.clamp(ball.pos.x * 0.34, -3.1, 3.1);
       const dx = targetX - t.root.position.x;
@@ -1777,17 +1828,24 @@ function updateAI(dt) {
   const whiteAttacking = (ball.carrier && ball.carrier.team === 'white') || ball.lastTouchTeam === 'white';
   opponents.forEach((o, idx) => {
     if (o.role === 'gk') {
-      // If White GK caught & is holding the ball -> walk forward then launch a long goal kick / drop-kick!
+      // If White GK caught & is holding the ball -> cradle tightly against chest, then launch a long goal kick!
       if (ball.carrier === o && state.goalFreezeTimer <= 0) {
+        o.holdingBall = true;
         o.gkHoldTimer = (o.gkHoldTimer || 0) - dt;
         o.vx = THREE.MathUtils.lerp(o.vx, 0, dt * 6);
         o.vz = THREE.MathUtils.lerp(o.vz, o.root.position.z < -44.5 ? 2.2 : 0, dt * 5);
         o.root.position.z += o.vz * dt;
         o.root.rotation.y = 0;
-        ball.pos.set(o.root.position.x, 1.24, o.root.position.z + 0.42);
+        const fy = o.root.rotation.y;
+        ball.pos.set(
+          o.root.position.x + Math.sin(fy) * 0.24,
+          1.08,
+          o.root.position.z + Math.cos(fy) * 0.24
+        );
         ball.vel.set(0, 0, 0);
 
         if (o.gkHoldTimer <= 0) {
+          o.holdingBall = false;
           const targetX = (Math.random() - 0.5) * 34;
           const targetZ = 8 + Math.random() * 18;
           aiKickBall(o, targetX, targetZ, 29 + Math.random() * 4, 9.6, 0);
@@ -1796,6 +1854,7 @@ function updateAI(dt) {
         o.updateAnimation(dt, Math.abs(o.vz), ball.pos);
         return;
       }
+      o.holdingBall = false;
 
       const targetX = THREE.MathUtils.clamp(ball.pos.x * 0.34, -3.2, 3.2);
       const dx = targetX - o.root.position.x;
