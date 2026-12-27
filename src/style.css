@@ -49,12 +49,26 @@ button:focus-visible {
 }
 
 .app-shell {
-  position: relative;
+  position: fixed;
+  inset: 0;
   width: 100vw;
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
   background: #8fa2ad;
+}
+
+/* Forced CSS landscape fallback when screen is portrait and native orientation lock is unavailable */
+.app-shell.force-landscape {
+  top: 50%;
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  width: 100vh;
+  width: 100dvh;
+  height: 100vw;
+  transform: translate(-50%, -50%) rotate(90deg);
+  transform-origin: center center;
 }
 
 #game-canvas {
@@ -66,7 +80,7 @@ button:focus-visible {
 
 /* First-person photographic hands layer */
 .pov-hands {
-  position: fixed;
+  position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 7;
@@ -97,7 +111,7 @@ button:focus-visible {
 
 /* Loading screen */
 .loading-screen {
-  position: fixed;
+  position: absolute;
   inset: 0;
   display: flex;
   align-items: center;
@@ -121,7 +135,7 @@ button:focus-visible {
 
 /* Top HUD bar */
 .hud-top {
-  position: fixed;
+  position: absolute;
   top: 14px;
   left: 14px;
   right: 14px;
@@ -237,7 +251,8 @@ button:focus-visible {
 }
 
 .hud-btn[aria-pressed='true']#btn-cam,
-.hud-btn[aria-pressed='true']#btn-touch {
+.hud-btn[aria-pressed='true']#btn-touch,
+.hud-btn[aria-pressed='true']#btn-landscape {
   border-color: var(--accent-ball);
   color: var(--accent-ball);
 }
@@ -251,7 +266,7 @@ body.gopro-pure .reticle {
 
 /* Aim reticle */
 .reticle {
-  position: fixed;
+  position: absolute;
   left: 50%;
   top: 50%;
   width: 6px;
@@ -271,7 +286,7 @@ body.gopro-pure .reticle {
 
 /* Event banner */
 .event-banner {
-  position: fixed;
+  position: absolute;
   top: 22%;
   left: 50%;
   transform: translateX(-50%);
@@ -309,7 +324,7 @@ body.gopro-pure .reticle {
 
 /* Bottom HUD */
 .hud-bottom {
-  position: fixed;
+  position: absolute;
   left: 14px;
   right: 14px;
   bottom: 14px;
@@ -385,6 +400,10 @@ body.gopro-pure .reticle {
   background: #4ade80;
 }
 
+.meter-power.mode-head {
+  background: #fb923c;
+}
+
 .key-hint {
   margin: 0;
   padding: 5px 10px;
@@ -413,7 +432,7 @@ kbd {
 
 /* Start / Pause overlay */
 .overlay {
-  position: fixed;
+  position: absolute;
   inset: 0;
   display: flex;
   align-items: center;
@@ -421,6 +440,7 @@ kbd {
   padding: 20px;
   background: linear-gradient(180deg, rgba(12, 16, 14, 0.45) 0%, rgba(12, 16, 14, 0.78) 100%);
   z-index: 25;
+  overflow-y: auto;
 }
 
 .overlay[hidden] {
@@ -469,6 +489,54 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+.view-mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+}
+
+.view-mode-label {
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.view-mode-group {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.mode-btn {
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-main);
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.mode-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.mode-btn.is-active {
+  background: rgba(240, 216, 34, 0.16);
+  border-color: var(--accent-ball);
+  color: var(--accent-ball);
 }
 
 .overlay-buttons {
@@ -527,7 +595,7 @@ kbd {
 
 /* Mobile touch controls */
 .touch-controls {
-  position: fixed;
+  position: absolute;
   left: 14px;
   right: 14px;
   bottom: 24px;
@@ -607,6 +675,20 @@ kbd {
 .touch-btn-primary:active,
 .touch-btn-primary.is-pressed {
   background: #ff3b3b;
+}
+
+.touch-btn-head {
+  background: rgba(217, 119, 6, 0.85);
+  border-color: rgba(255, 224, 178, 0.55);
+}
+
+.touch-btn-head:active,
+.touch-btn-head.is-pressed {
+  background: #f59e0b;
+}
+
+.touch-actions .touch-btn-primary {
+  grid-column: span 2;
 }
 
 @media (max-width: 760px) {

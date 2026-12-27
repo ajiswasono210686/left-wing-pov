@@ -96,6 +96,30 @@ export class MatchAudio {
     this._noiseBurst(0.045, 950 + p * 600, 0.22 * p, 'bandpass');
   }
 
+  playHeader(power = 0.7) {
+    if (!this.ctx || !this.enabled) return;
+    const t = this.ctx.currentTime;
+    const p = Math.max(0.25, Math.min(1.0, power));
+
+    // Distinct dull forehead-on-leather thump (lower, rounder transient than boot kick)
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(145 + p * 35, t);
+    osc.frequency.exponentialRampToValueAtTime(52, t + 0.11);
+
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(0.36 * p, t + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + 0.13);
+
+    this._noiseBurst(0.035, 540 + p * 220, 0.14 * p, 'lowpass');
+  }
+
   playTouch() {
     if (!this.ctx || !this.enabled) return;
     const t = this.ctx.currentTime;

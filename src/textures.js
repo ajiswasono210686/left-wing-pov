@@ -600,77 +600,741 @@ export function createBuildingFacadeTexture(variant = 'school') {
 }
 
 /**
- * Jersey texture with realistic fabric weave, collar/shoulder trim, chest crest, and back number.
+ * Shared procedural breathable athletic fabric micro-weave bump map for jerseys & shorts.
  */
-export function createJerseyTexture(team, number) {
+let _fabricBumpCache = null;
+export function createFabricBumpTexture() {
+  if (_fabricBumpCache) return _fabricBumpCache;
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, S, S);
+
+  // Fine athletic piqué mesh weave + subtle vertical rib
+  for (let y = 0; y < S; y += 4) {
+    for (let x = 0; x < S; x += 4) {
+      const alt = ((x >> 2) + (y >> 2)) % 2 === 0;
+      ctx.fillStyle = alt ? '#9a9a9a' : '#686868';
+      ctx.fillRect(x, y, 2, 2);
+      ctx.fillStyle = alt ? '#727272' : '#8e8e8e';
+      ctx.fillRect(x + 2, y + 2, 2, 2);
+    }
+  }
+
+  // Subtle draped fold creases
+  const rand = seededRand(812);
+  for (let i = 0; i < 18; i++) {
+    const x = rand() * S;
+    const g = ctx.createLinearGradient(x - 16, 0, x + 16, 0);
+    g.addColorStop(0, 'rgba(128,128,128,0)');
+    g.addColorStop(0.5, rand() > 0.5 ? 'rgba(175,175,175,0.22)' : 'rgba(85,85,85,0.22)');
+    g.addColorStop(1, 'rgba(128,128,128,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - 16, 0, 32, S);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 3);
+  _fabricBumpCache = tex;
+  return tex;
+}
+
+/**
+ * Shared subtle skin micro-pore bump map so skin doesn't look like smooth plastic.
+ */
+let _skinBumpCache = null;
+export function createSkinBumpTexture() {
+  if (_skinBumpCache) return _skinBumpCache;
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, S, S);
+  const rand = seededRand(404);
+  for (let i = 0; i < 2400; i++) {
+    const v = 114 + Math.floor(rand() * 28);
+    ctx.fillStyle = `rgb(${v},${v},${v})`;
+    ctx.fillRect(rand() * S, rand() * S, 1.5, 1.5);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 4);
+  _skinBumpCache = tex;
+  return tex;
+}
+
+/**
+ * Shared directional hair strand texture for realistic sheen & grain on 3D hair volumes.
+ */
+const _hairTexCache = new Map();
+export function createHairTexture(baseHex) {
+  if (_hairTexCache.has(baseHex)) return _hairTexCache.get(baseHex);
+  const W = 256;
+  const H = 256;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d');
+
+  const col = new THREE.Color(baseHex);
+  const r0 = Math.round(col.r * 255);
+  const g0 = Math.round(col.g * 255);
+  const b0 = Math.round(col.b * 255);
+  ctx.fillStyle = `rgb(${r0},${g0},${b0})`;
+  ctx.fillRect(0, 0, W, H);
+
+  const rand = seededRand(baseHex & 0xffff);
+  for (let i = 0; i < 900; i++) {
+    const x = rand() * W;
+    const delta = (rand() - 0.48) * 34;
+    const r = Math.min(255, Math.max(0, Math.round(r0 + delta)));
+    const g = Math.min(255, Math.max(0, Math.round(g0 + delta * 0.92)));
+    const b = Math.min(255, Math.max(0, Math.round(b0 + delta * 0.85)));
+    ctx.strokeStyle = `rgba(${r},${g},${b},0.48)`;
+    ctx.lineWidth = 0.8 + rand() * 1.4;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.bezierCurveTo(x + (rand() - 0.5) * 14, H * 0.35, x + (rand() - 0.5) * 14, H * 0.7, x + (rand() - 0.5) * 10, H);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  _hairTexCache.set(baseHex, tex);
+  return tex;
+}
+
+/**
+ * Realistic procedural facial albedo map mapped to the custom sculpted head UV
+ * (u = 0.5 is front center of face; y = 0 is crown, y = H is chin/neck base).
+ */
+export function createFaceTexture({ skinHex, hairHex, eyeHex, beardStyle = 0, fadeType = 0, seed = 1 }) {
   const W = 512;
   const H = 512;
   const c = document.createElement('canvas');
   c.width = W;
   c.height = H;
   const ctx = c.getContext('2d');
+  const rand = seededRand(seed * 97 + 13);
 
-  if (team === 'red') {
-    const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, '#de2323');
-    g.addColorStop(0.6, '#c21818');
-    g.addColorStop(1, '#9e1212');
+  const skin = new THREE.Color(skinHex);
+  const hair = new THREE.Color(hairHex);
+  const eye = new THREE.Color(eyeHex);
+
+  const sR = Math.round(skin.r * 255);
+  const sG = Math.round(skin.g * 255);
+  const sB = Math.round(skin.b * 255);
+  const hR = Math.round(hair.r * 255);
+  const hG = Math.round(hair.g * 255);
+  const hB = Math.round(hair.b * 255);
+
+  const rgb = (r, g, b, a = 1) =>
+    `rgba(${Math.min(255, Math.max(0, Math.round(r)))},${Math.min(255, Math.max(0, Math.round(g)))},${Math.min(255, Math.max(0, Math.round(b)))},${a})`;
+
+  // 1. Base skin tone with subtle top-to-bottom natural daylight gradient
+  const baseGrad = ctx.createLinearGradient(0, 0, 0, H);
+  baseGrad.addColorStop(0, rgb(sR + 6, sG + 4, sB + 2));
+  baseGrad.addColorStop(0.55, rgb(sR, sG, sB));
+  baseGrad.addColorStop(0.84, rgb(sR - 14, sG - 15, sB - 14));
+  baseGrad.addColorStop(1, rgb(sR - 26, sG - 26, sB - 24));
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle natural skin mottled tone & pores
+  for (let i = 0; i < 1600; i++) {
+    const x = rand() * W;
+    const y = rand() * H;
+    const d = (rand() - 0.5) * 14;
+    ctx.fillStyle = rgb(sR + d, sG + d * 0.85, sB + d * 0.78, 0.12);
+    ctx.fillRect(x, y, 2 + rand() * 3, 2 + rand() * 3);
+  }
+
+  // Face center coordinates in UV space (u=0.5 -> x=256, eye line ~ y=250)
+  const cx = W * 0.5;
+  const eyeY = H * 0.49;
+  const eyeSep = W * 0.056;
+  const noseY = H * 0.585;
+  const mouthY = H * 0.665;
+
+  // 2. Warm subsurface blush on cheeks, nose tip, and forehead warmth
+  const drawBlush = (x, y, rx, ry, rAdd, gAdd, bAdd, alpha) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1, ry / rx);
+    const g = ctx.createRadialGradient(0, 0, rx * 0.1, 0, 0, rx);
+    g.addColorStop(0, rgb(sR + rAdd, sG + gAdd, sB + bAdd, alpha));
+    g.addColorStop(1, rgb(sR + rAdd, sG + gAdd, sB + bAdd, 0));
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H);
-    // Crisp dark collar + subtle side panel accent
-    ctx.fillStyle = '#181a1d';
-    ctx.fillRect(0, 0, W, 30);
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+
+  drawBlush(cx - eyeSep * 1.15, eyeY + 34, 30, 22, 24, -10, -10, 0.24);
+  drawBlush(cx + eyeSep * 1.15, eyeY + 34, 30, 22, 24, -10, -10, 0.24);
+  drawBlush(cx, noseY - 4, 15, 18, 22, -6, -8, 0.22);
+  // Subtle forehead & bridge highlight
+  drawBlush(cx, eyeY - 42, 42, 24, 18, 15, 11, 0.22);
+  drawBlush(cx, eyeY + 14, 8, 26, 20, 16, 12, 0.26);
+
+  // Subtle cheekbone contour & under-jaw shadow
+  drawBlush(cx - eyeSep * 1.55, eyeY + 58, 26, 18, -24, -22, -20, 0.18);
+  drawBlush(cx + eyeSep * 1.55, eyeY + 58, 26, 18, -24, -22, -20, 0.18);
+  drawBlush(cx, H * 0.8, 70, 28, -28, -26, -24, 0.26);
+
+  // 3. Soft ambient occlusion in eye sockets
+  [-1, 1].forEach((side) => {
+    const ex = cx + side * eyeSep;
+    drawBlush(ex, eyeY + 2, 22, 15, -34, -34, -30, 0.34);
+
+    // Almond sclera (eye white slightly warm/shaded at edges)
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(ex - 13, eyeY + 1);
+    ctx.quadraticCurveTo(ex, eyeY - 9.5, ex + 13, eyeY + 1);
+    ctx.quadraticCurveTo(ex, eyeY + 7.5, ex - 13, eyeY + 1);
+    ctx.closePath();
+
+    const scleraG = ctx.createRadialGradient(ex, eyeY, 2, ex, eyeY, 14);
+    scleraG.addColorStop(0, '#f4f2ef');
+    scleraG.addColorStop(0.75, '#e2dcd7');
+    scleraG.addColorStop(1, '#baa8a0');
+    ctx.fillStyle = scleraG;
+    ctx.fill();
+    ctx.clip();
+
+    // Iris with limbal ring
+    const irisR = 6.2;
+    const irisG = ctx.createRadialGradient(ex, eyeY + 0.5, 1.5, ex, eyeY + 0.5, irisR);
+    irisG.addColorStop(0, rgb(eye.r * 255 + 22, eye.g * 255 + 16, eye.b * 255 + 10));
+    irisG.addColorStop(0.72, rgb(eye.r * 255, eye.g * 255, eye.b * 255));
+    irisG.addColorStop(1, '#120e0c');
+    ctx.fillStyle = irisG;
+    ctx.beginPath();
+    ctx.arc(ex, eyeY + 0.5, irisR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Pupil
+    ctx.fillStyle = '#09090b';
+    ctx.beginPath();
+    ctx.arc(ex, eyeY + 0.5, 3.0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Specular sky catchlight
     ctx.fillStyle = 'rgba(255,255,255,0.88)';
-    ctx.fillRect(0, 28, W, 5);
-  } else if (team === 'white') {
-    // Bright crisp White kit with sky-blue athletic shoulder accents for high pitch visibility
-    const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, '#ffffff');
-    g.addColorStop(0.65, '#f2f5f9');
-    g.addColorStop(1, '#e1e7ef');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H);
-    // Sky-blue collar & athletic shoulder stripes
-    ctx.fillStyle = '#1f88e5';
-    ctx.fillRect(0, 0, W, 30);
-    ctx.fillStyle = '#1f88e5';
-    ctx.fillRect(36, 0, 14, 150);
-    ctx.fillRect(60, 0, 10, 140);
-    ctx.fillRect(W - 50, 0, 14, 150);
-    ctx.fillRect(W - 70, 0, 10, 140);
-    // Subtle cyan side panels
-    ctx.fillStyle = 'rgba(31, 136, 229, 0.22)';
-    ctx.fillRect(0, 140, 26, H - 140);
-    ctx.fillRect(W - 26, 140, 26, H - 140);
-  } else {
-    // Goalkeeper bright neon-lime / charcoal kit for clear distinction
-    const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, '#1e2428');
-    g.addColorStop(1, '#121619');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = '#d9ea2c';
-    ctx.fillRect(0, 0, W, 24);
+    ctx.beginPath();
+    ctx.arc(ex + 2.1, eyeY - 1.6, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Upper eyelash line & lid crease
+    ctx.strokeStyle = rgb(hR * 0.45, hG * 0.45, hB * 0.45, 0.88);
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(ex - 13.5, eyeY + 1.5);
+    ctx.quadraticCurveTo(ex, eyeY - 10, ex + 13.5, eyeY + 1.5);
+    ctx.stroke();
+
+    // Soft upper eyelid fold
+    ctx.strokeStyle = rgb(sR - 46, sG - 46, sB - 42, 0.5);
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(ex - 12, eyeY - 5);
+    ctx.quadraticCurveTo(ex, eyeY - 13.5, ex + 12, eyeY - 5);
+    ctx.stroke();
+
+    // Subtle lower lid rim
+    ctx.strokeStyle = rgb(sR - 30, sG - 32, sB - 30, 0.42);
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(ex - 11, eyeY + 3.2);
+    ctx.quadraticCurveTo(ex, eyeY + 8.5, ex + 11, eyeY + 3.2);
+    ctx.stroke();
+
+    // Natural multi-stroke eyebrows
+    ctx.save();
+    for (let b = 0; b < 24; b++) {
+      const t = b / 23;
+      const bx = ex - side * 14 + side * t * 31;
+      const arch = Math.sin(t * Math.PI) * 4.2;
+      const by = eyeY - 15 - arch + t * 1.4;
+      ctx.strokeStyle = rgb(hR, hG, hB, 0.55 + (1 - Math.abs(t - 0.5)) * 0.35);
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(bx, by + 2.5);
+      ctx.lineTo(bx + side * 3.5, by - 2.2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  });
+
+  // 4. Nose shading, alae & nostrils
+  drawBlush(cx, noseY + 5, 16, 8, -36, -36, -34, 0.36);
+  ctx.fillStyle = rgb(sR - 72, sG - 74, sB - 68, 0.72);
+  ctx.beginPath();
+  ctx.ellipse(cx - 7.5, noseY + 4, 4.2, 2.3, -0.22, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(cx + 7.5, noseY + 4, 4.2, 2.3, 0.22, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Philtrum shadow
+  ctx.fillStyle = rgb(sR - 22, sG - 22, sB - 20, 0.24);
+  ctx.fillRect(cx - 3.5, noseY + 9, 7, 14);
+
+  // 5. Realistic Lips (upper bow, parting line, fuller shaded lower lip)
+  const lipR = Math.min(230, sR * 0.88 + 26);
+  const lipG = Math.max(40, sG * 0.68);
+  const lipB = Math.max(40, sB * 0.68);
+
+  // Upper lip
+  ctx.fillStyle = rgb(lipR - 14, lipG - 14, lipB - 12, 0.88);
+  ctx.beginPath();
+  ctx.moveTo(cx - 21, mouthY);
+  ctx.quadraticCurveTo(cx - 8, mouthY - 7.5, cx, mouthY - 4.2);
+  ctx.quadraticCurveTo(cx + 8, mouthY - 7.5, cx + 21, mouthY);
+  ctx.quadraticCurveTo(cx, mouthY + 2.2, cx - 21, mouthY);
+  ctx.closePath();
+  ctx.fill();
+
+  // Lower lip
+  ctx.fillStyle = rgb(lipR + 8, lipG + 2, lipB + 2, 0.86);
+  ctx.beginPath();
+  ctx.moveTo(cx - 19, mouthY + 0.5);
+  ctx.quadraticCurveTo(cx, mouthY + 12.5, cx + 19, mouthY + 0.5);
+  ctx.quadraticCurveTo(cx, mouthY + 2.2, cx - 19, mouthY + 0.5);
+  ctx.closePath();
+  ctx.fill();
+
+  // Mouth parting crease & corner shadows
+  ctx.strokeStyle = rgb(sR - 86, sG - 84, sB - 78, 0.78);
+  ctx.lineWidth = 1.9;
+  ctx.beginPath();
+  ctx.moveTo(cx - 21.5, mouthY + 0.2);
+  ctx.quadraticCurveTo(cx, mouthY + 2.5, cx + 21.5, mouthY + 0.2);
+  ctx.stroke();
+
+  // Subtle under-lip chin cleft shadow
+  drawBlush(cx, mouthY + 15, 16, 6, -32, -32, -30, 0.34);
+
+  // 6. Optional facial hair (stubble / short athletic beard / goatee)
+  if (beardStyle > 0) {
+    const density = beardStyle === 1 ? 480 : beardStyle === 2 ? 1200 : 850;
+    const alpha = beardStyle === 1 ? 0.24 : beardStyle === 2 ? 0.45 : 0.38;
+    for (let i = 0; i < density; i++) {
+      let x, y;
+      if (beardStyle === 3) {
+        // Goatee + mustache
+        if (rand() < 0.35) {
+          x = cx + (rand() - 0.5) * 44;
+          y = mouthY - 9 + rand() * 8;
+        } else {
+          x = cx + (rand() - 0.5) * 46;
+          y = mouthY + 8 + rand() * 44;
+        }
+      } else {
+        // Full jaw stubble or athletic short beard
+        const ang = (rand() - 0.5) * Math.PI * 1.15;
+        const dist = 24 + rand() * 54;
+        x = cx + Math.sin(ang) * (dist * 1.15);
+        y = mouthY - 8 + Math.cos(ang * 0.7) * (rand() * 58);
+        // Keep mouth clear
+        if (Math.abs(x - cx) < 22 && Math.abs(y - mouthY) < 9) continue;
+      }
+      ctx.fillStyle = rgb(hR, hG, hB, alpha * (0.6 + rand() * 0.4));
+      ctx.fillRect(x, y, 1.5, 2.5);
+    }
   }
 
-  // Subtle vertical jersey rib & cloth fold shading
-  for (let i = 0; i < 16; i++) {
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(0,0,0,0.03)' : 'rgba(255,255,255,0.035)';
-    ctx.fillRect(i * (W / 16), 0, W / 32, H);
-  }
+  // 7. Scalp hairline, temple fade & back-of-head buzz so 3D hair blends cleanly
+  const topHairGrad = ctx.createLinearGradient(0, 0, 0, H * 0.44);
+  topHairGrad.addColorStop(0, rgb(hR, hG, hB, 0.96));
+  topHairGrad.addColorStop(0.68, rgb(hR, hG, hB, 0.92));
+  topHairGrad.addColorStop(1, rgb(hR, hG, hB, 0));
+  ctx.fillStyle = topHairGrad;
+  ctx.fillRect(0, 0, W, H * 0.34);
 
-  // Subtle horizontal chest stripe & small embroidered crest on front (left half of cylinder UV)
-  ctx.fillStyle = team === 'white' ? '#14335c' : '#f4f6f3';
-  ctx.font = '700 185px Barlow Condensed, Arial, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(String(number), W / 2, H * 0.56);
+  // Back of head hair coverage (u < 0.28 or u > 0.72) down to nape
+  const backFadeH = fadeType === 0 ? H * 0.56 : H * 0.65;
+  const backGrad = ctx.createLinearGradient(0, H * 0.25, 0, backFadeH);
+  backGrad.addColorStop(0, rgb(hR, hG, hB, 0.95));
+  backGrad.addColorStop(0.6, rgb(hR, hG, hB, fadeType === 0 ? 0.48 : 0.84));
+  backGrad.addColorStop(1, rgb(hR, hG, hB, 0));
+  ctx.fillStyle = backGrad;
+  ctx.fillRect(0, H * 0.22, W * 0.31, backFadeH - H * 0.22);
+  ctx.fillRect(W * 0.69, H * 0.22, W * 0.31, backFadeH - H * 0.22);
+
+  // Crisp sideburns in front of ears
+  [-1, 1].forEach((side) => {
+    const sbx = cx + side * W * 0.165;
+    const sbGrad = ctx.createLinearGradient(0, H * 0.32, 0, H * 0.56);
+    sbGrad.addColorStop(0, rgb(hR, hG, hB, 0.75));
+    sbGrad.addColorStop(1, rgb(hR, hG, hB, 0));
+    ctx.fillStyle = sbGrad;
+    ctx.fillRect(sbx - 7, H * 0.32, 14, H * 0.24);
+  });
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   return tex;
 }
+
+const RED_SQUAD_NAMES = {
+  1: 'SANTOSO',
+  2: 'PRATAMA',
+  3: 'WIJAYA',
+  4: 'MAULANA',
+  5: 'RAMADHAN',
+  6: 'NUGROHO',
+  7: 'FAUZAN',
+  8: 'KUSUMA',
+  9: 'HIDAYAT',
+  10: 'SAPUTRA',
+  11: 'WASONO',
+};
+
+const WHITE_SQUAD_NAMES = {
+  1: 'TAN',
+  2: 'LIM',
+  3: 'RAHMAN',
+  4: 'CHONG',
+  5: 'FARHAN',
+  6: 'LEE',
+  7: 'AMIR',
+  8: 'WONG',
+  9: 'DANIAL',
+  10: 'SYAFIQ',
+  11: 'HAKIM',
+};
+
+/**
+ * Broadcast-grade Jersey texture aligned to sculpted torso UV:
+ * u = 0.25 -> FRONT CHEST (crest, athletic mark, sponsor, collar placket)
+ * u = 0.75 -> BACK (squad player name + bold squad number + nape stripe)
+ * u = 0.0 / 0.5 -> under-arm breathable mesh side panels.
+ */
+export function createJerseyTexture(team, number) {
+  const W = 1024;
+  const H = 512;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d');
+
+  const frontX = W * 0.25;
+  const backX = W * 0.75;
+
+  const isRed = team === 'red';
+  const isWhite = team === 'white';
+
+  // 1. Base fabric gradient + subtle athletic jacquard pattern
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  if (isRed) {
+    g.addColorStop(0, '#dc2225');
+    g.addColorStop(0.55, '#c4161b');
+    g.addColorStop(1, '#9a1015');
+  } else if (isWhite) {
+    g.addColorStop(0, '#fbfcfe');
+    g.addColorStop(0.65, '#edf2f7');
+    g.addColorStop(1, '#dce3ec');
+  } else {
+    g.addColorStop(0, '#1f282e');
+    g.addColorStop(0.55, '#151c20');
+    g.addColorStop(1, '#0e1316');
+  }
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle diagonal tonal jacquard stripes (modern pro kit texture)
+  ctx.save();
+  ctx.strokeStyle = isWhite ? 'rgba(30, 118, 210, 0.055)' : isRed ? 'rgba(255, 255, 255, 0.045)' : 'rgba(217, 234, 44, 0.06)';
+  ctx.lineWidth = 14;
+  for (let i = -H; i < W + H; i += 34) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + H * 0.45, H);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 2. Breathable mesh side ventilation panels along u = 0, 0.5, 1.0
+  const sideCol = isRed ? 'rgba(22, 24, 28, 0.65)' : isWhite ? 'rgba(31, 136, 229, 0.85)' : 'rgba(217, 234, 44, 0.85)';
+  [0, W * 0.5, W].forEach((sx) => {
+    ctx.fillStyle = sideCol;
+    ctx.fillRect(sx - 24, H * 0.2, 48, H * 0.8);
+    // Micro-perforation dots on side panel
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    for (let py = H * 0.24; py < H * 0.96; py += 12) {
+      for (let px = sx - 16; px <= sx + 16; px += 10) {
+        ctx.fillRect(px, py, 3, 3);
+      }
+    }
+  });
+
+  // 3. Shoulder athletic trim & ribbed collar band at top
+  const trimCol = isRed ? '#16191e' : isWhite ? '#1b7dd8' : '#d9ea2c';
+  const trimAccent = isRed ? '#f5f6f7' : isWhite ? '#0f2c52' : '#101417';
+  ctx.fillStyle = trimCol;
+  ctx.fillRect(0, 0, W, 38);
+  ctx.fillStyle = trimAccent;
+  ctx.fillRect(0, 36, W, 6);
+
+  // V-neck collar notch on front center
+  ctx.fillStyle = trimCol;
+  ctx.beginPath();
+  ctx.moveTo(frontX - 58, 0);
+  ctx.lineTo(frontX, 74);
+  ctx.lineTo(frontX + 58, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = trimAccent;
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  // Shoulder stripes running over deltoids
+  [frontX - 165, frontX + 145, backX - 165, backX + 145].forEach((sx) => {
+    ctx.fillStyle = isWhite ? '#1b7dd8' : isRed ? 'rgba(255,255,255,0.85)' : '#d9ea2c';
+    ctx.fillRect(sx, 0, 10, 118);
+    ctx.fillRect(sx + 16, 0, 7, 104);
+  });
+
+  // 4. FRONT CHEST: Club crest (left chest = frontX + 76) & brand mark (right chest = frontX - 76)
+  const crestX = frontX + 74;
+  const crestY = H * 0.34;
+  ctx.save();
+  ctx.translate(crestX, crestY);
+  // Shield crest
+  ctx.fillStyle = isRed ? '#161a20' : isWhite ? '#15427d' : '#11161a';
+  ctx.beginPath();
+  ctx.moveTo(0, -24);
+  ctx.lineTo(20, -18);
+  ctx.lineTo(18, 8);
+  ctx.quadraticCurveTo(0, 26, 0, 26);
+  ctx.quadraticCurveTo(0, 26, -18, 8);
+  ctx.lineTo(-20, -18);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = isRed ? '#e9c44c' : isWhite ? '#5bb0ff' : '#d9ea2c';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  // Star above crest
+  ctx.fillStyle = isRed ? '#f0cf5a' : '#2f94ee';
+  ctx.beginPath();
+  ctx.arc(0, -33, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+  // Inner chevron
+  ctx.fillStyle = isRed ? '#e12529' : '#f4f8fc';
+  ctx.fillRect(-9, -6, 18, 6);
+  ctx.restore();
+
+  // Right chest athletic logo mark
+  const logoX = frontX - 74;
+  const logoY = H * 0.34;
+  ctx.save();
+  ctx.translate(logoX, logoY);
+  ctx.fillStyle = isWhite ? '#12315a' : isRed ? '#f8f9fa' : '#d9ea2c';
+  ctx.beginPath();
+  ctx.moveTo(-16, 8);
+  ctx.lineTo(-4, -10);
+  ctx.lineTo(4, -2);
+  ctx.lineTo(16, -12);
+  ctx.lineTo(10, 10);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // Clean athletic chest sponsor wordmark
+  ctx.fillStyle = isWhite ? '#14335c' : isRed ? '#f6f8fa' : '#d9ea2c';
+  ctx.font = '700 38px Barlow Condensed, Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(isRed ? 'GARUDA AIR' : isWhite ? 'MERLION FC' : 'PRO KEEP', frontX, H * 0.52);
+  ctx.fillStyle = isWhite ? 'rgba(20,51,92,0.7)' : 'rgba(255,255,255,0.7)';
+  ctx.font = '600 14px Inter, Arial, sans-serif';
+  ctx.fillText(isRed ? 'ATHLETICS' : 'CITY UNITED', frontX, H * 0.59);
+
+  // 5. BACK: Squad Name + Large Bold Crisp Number with subtle outline
+  const squadName = isRed
+    ? (RED_SQUAD_NAMES[number] || `PLAYER ${number}`)
+    : (WHITE_SQUAD_NAMES[number] || `PLAYER ${number}`);
+
+  const numColor = isWhite ? '#14335c' : isRed ? '#f7f8f6' : '#d9ea2c';
+  const numOutline = isWhite ? 'rgba(255,255,255,0.85)' : 'rgba(10,12,16,0.55)';
+
+  ctx.font = '700 44px Barlow Condensed, Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = numOutline;
+  ctx.strokeText(squadName, backX, H * 0.25);
+  ctx.fillStyle = numColor;
+  ctx.fillText(squadName, backX, H * 0.25);
+
+  ctx.font = '700 205px Barlow Condensed, Arial, sans-serif';
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = numOutline;
+  ctx.strokeText(String(number), backX, H * 0.57);
+  ctx.fillStyle = numColor;
+  ctx.fillText(String(number), backX, H * 0.57);
+
+  // Subtle natural cloth waist shadow & stitched bottom hem
+  const hemGrad = ctx.createLinearGradient(0, H * 0.82, 0, H);
+  hemGrad.addColorStop(0, 'rgba(0,0,0,0)');
+  hemGrad.addColorStop(1, 'rgba(0,0,0,0.22)');
+  ctx.fillStyle = hemGrad;
+  ctx.fillRect(0, H * 0.82, W, H * 0.18);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/**
+ * Football shorts fabric texture with side athletic trim & subtle fold shading.
+ */
+const _shortsTexCache = new Map();
+export function createShortsTexture(team) {
+  if (_shortsTexCache.has(team)) return _shortsTexCache.get(team);
+  const W = 256;
+  const H = 256;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d');
+
+  const isWhite = team === 'white';
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  if (isWhite) {
+    g.addColorStop(0, '#f4f7fb');
+    g.addColorStop(1, '#dde4ee');
+  } else {
+    g.addColorStop(0, '#22262c');
+    g.addColorStop(1, '#121519');
+  }
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  // Waistband elastic rib
+  ctx.fillStyle = isWhite ? '#dfe6ef' : '#0f1215';
+  ctx.fillRect(0, 0, W, 24);
+
+  // Side athletic stripes
+  const stripe = team === 'red' ? '#dc2225' : isWhite ? '#1b7dd8' : '#d9ea2c';
+  ctx.fillStyle = stripe;
+  ctx.fillRect(W * 0.23, 24, 14, H - 36);
+  ctx.fillRect(W * 0.72, 24, 14, H - 36);
+
+  // Hem trim
+  ctx.fillStyle = stripe;
+  ctx.fillRect(0, H - 12, W, 12);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  _shortsTexCache.set(team, tex);
+  return tex;
+}
+
+/**
+ * Football sock texture with ribbed knit, horizontal top turnover hoops, and white ankle grip tape.
+ */
+const _sockTexCache = new Map();
+export function createSockTexture(team) {
+  if (_sockTexCache.has(team)) return _sockTexCache.get(team);
+  const W = 128;
+  const H = 256;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d');
+
+  const base = team === 'red' ? '#f0f2f0' : team === 'white' ? '#1e82db' : '#181d22';
+  const hoop = team === 'red' ? '#c8181b' : team === 'white' ? '#f6f9fc' : '#d9ea2c';
+
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, W, H);
+
+  // Ribbed knit vertical lines
+  for (let x = 0; x < W; x += 6) {
+    ctx.fillStyle = x % 12 === 0 ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.05)';
+    ctx.fillRect(x, 0, 3, H);
+  }
+
+  // Turnover top cuff hoops
+  ctx.fillStyle = hoop;
+  ctx.fillRect(0, 14, W, 16);
+  ctx.fillRect(0, 38, W, 8);
+
+  // Athletic white ankle grip tape above the boot collar
+  ctx.fillStyle = 'rgba(246, 247, 244, 0.94)';
+  ctx.fillRect(0, H - 46, W, 24);
+  ctx.fillStyle = 'rgba(0,0,0,0.12)';
+  ctx.fillRect(0, H - 46, W, 2);
+  ctx.fillRect(0, H - 22, W, 2);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  _sockTexCache.set(team, tex);
+  return tex;
+}
+
+/**
+ * Sleek modern football boot synthetic upper texture with speed stripes & lacing detail.
+ */
+const _bootTexCache = new Map();
+export function createBootTexture(hexColor, accentHex) {
+  const key = `${hexColor}_${accentHex}`;
+  if (_bootTexCache.has(key)) return _bootTexCache.get(key);
+  const W = 256;
+  const H = 128;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d');
+
+  const base = new THREE.Color(hexColor);
+  const acc = new THREE.Color(accentHex);
+  ctx.fillStyle = `#${base.getHexString()}`;
+  ctx.fillRect(0, 0, W, H);
+
+  // Synthetic speed gradient & heel counter dark trim
+  const g = ctx.createLinearGradient(0, 0, W, 0);
+  g.addColorStop(0, 'rgba(0,0,0,0.22)');
+  g.addColorStop(0.5, 'rgba(255,255,255,0.08)');
+  g.addColorStop(1, 'rgba(0,0,0,0.14)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  // Dynamic diagonal speed chevrons
+  ctx.fillStyle = `#${acc.getHexString()}`;
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath();
+    ctx.moveTo(64 + i * 24, H);
+    ctx.lineTo(106 + i * 24, 18);
+    ctx.lineTo(118 + i * 24, 18);
+    ctx.lineTo(76 + i * 24, H);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  _bootTexCache.set(key, tex);
+  return tex;
+}
+
 
 /**
  * Tropical foliage alpha leaf cluster texture for trees & shrubs around the pitch.

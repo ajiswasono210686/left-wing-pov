@@ -4,6 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Left Wing POV</title>
+  <meta name="description" content="First-person 11v11 grass pitch football game from the left touchline." />
+  <meta property="og:title" content="Left Wing POV" />
+  <meta property="og:description" content="First-person 11v11 grass pitch football game from the left touchline." />
+  <meta property="og:type" content="website" />
+  <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23efd21d' stroke='%231b1d20' stroke-width='2'/%3E%3Cpath d='M8 14l8-6 8 6-3 8H11z' fill='%23c81d62'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -14,7 +19,7 @@
   <link rel="stylesheet" href="/src/style.css" />
 </head>
 <body>
-  <main class="app-shell">
+  <main class="app-shell" id="app-shell">
     <canvas id="game-canvas" aria-label="First-person left wing football game view"></canvas>
 
     <!-- First-person photographic player hands overlay synced to stride -->
@@ -41,6 +46,9 @@
       </section>
 
       <nav class="hud-actions" aria-label="Game controls">
+        <button type="button" id="btn-landscape" class="hud-btn" aria-pressed="false" title="Toggle Landscape view">
+          Landscape
+        </button>
         <button type="button" id="btn-touch" class="hud-btn" aria-pressed="true" title="Toggle on-screen buttons">
           Buttons On
         </button>
@@ -91,6 +99,7 @@
         <kbd>Hold LMB / Space</kbd> Shoot
         <kbd>Hold E</kbd> Pass
         <kbd>Hold Q</kbd> Cross
+        <kbd>H</kbd> Head / Jump
         <kbd>F</kbd> Cut In
         <kbd>C</kbd> GoPro
       </p>
@@ -103,8 +112,10 @@
           <div class="touch-stick-knob" id="touch-stick-knob"></div>
         </div>
       </div>
+
       <div class="touch-actions">
         <button type="button" id="touch-sprint" class="touch-btn">Sprint</button>
+        <button type="button" id="touch-head" class="touch-btn touch-btn-head">Head</button>
         <button type="button" id="touch-pass" class="touch-btn">Pass / Call</button>
         <button type="button" id="touch-cross" class="touch-btn">Cross</button>
         <button type="button" id="touch-shoot" class="touch-btn touch-btn-primary">Shoot</button>
@@ -116,7 +127,7 @@
       <div class="overlay-inner">
         <h1 id="overlay-title" class="overlay-title">Left Wing POV</h1>
         <p id="overlay-desc" class="overlay-desc">
-          First-person 11v11 grass pitch match from the left touchline. Dribble wide, cut inside, cross, or curl into the far corner.
+          First-person 11v11 grass pitch match from the left touchline. Dribble wide, cut inside, cross, leap for headers, or curl into the far corner.
         </p>
         <div class="overlay-controls-list">
           <span><kbd>WASD</kbd> Run</span>
@@ -125,7 +136,19 @@
           <span><kbd>Click / Space</kbd> Shoot</span>
           <span><kbd>E</kbd> Pass</span>
           <span><kbd>Q</kbd> Cross</span>
+          <span><kbd>H</kbd> Header</span>
           <span><kbd>F</kbd> Stepover</span>
+        </div>
+        <div class="view-mode-row" role="group" aria-label="Screen orientation mode">
+          <span class="view-mode-label">Tampilan Layar</span>
+          <div class="view-mode-group">
+            <button type="button" id="btn-mode-auto" class="mode-btn is-active" aria-pressed="true">
+              Auto
+            </button>
+            <button type="button" id="btn-mode-landscape" class="mode-btn" aria-pressed="false">
+              Landscape
+            </button>
+          </div>
         </div>
         <div class="overlay-buttons">
           <button type="button" id="btn-start" class="btn-primary">Kick Off</button>

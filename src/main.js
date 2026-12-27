@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { buildEnvironment, PITCH } from './environment.js';
 import { createMatchBallTexture } from './textures.js';
 import { createPlayerRig, createFirstPersonLimbs } from './players.js';
@@ -6,6 +7,7 @@ import { createPostProcessor } from './postprocess.js';
 import { MatchAudio } from './audio.js';
 
 // --- DOM Elements ---
+const appShell = document.getElementById('app-shell');
 const canvas = document.getElementById('game-canvas');
 const loadingScreen = document.getElementById('loading-screen');
 const overlay = document.getElementById('overlay');
@@ -14,6 +16,8 @@ const overlayDesc = document.getElementById('overlay-desc');
 const btnStart = document.getElementById('btn-start');
 const btnResume = document.getElementById('btn-resume');
 const btnOverlayReset = document.getElementById('btn-overlay-reset');
+const btnModeAuto = document.getElementById('btn-mode-auto');
+const btnModeLandscape = document.getElementById('btn-mode-landscape');
 const statusMsg = document.getElementById('status-msg');
 
 const hudTop = document.getElementById('hud-top');
@@ -23,6 +27,7 @@ const scoreRedEl = document.getElementById('score-red');
 const scoreBlueEl = document.getElementById('score-blue');
 const clockEl = document.getElementById('match-clock');
 
+const btnLandscape = document.getElementById('btn-landscape');
 const btnTouch = document.getElementById('btn-touch');
 const btnCam = document.getElementById('btn-cam');
 const btnSound = document.getElementById('btn-sound');
@@ -48,14 +53,33 @@ const touchControls = document.getElementById('touch-controls');
 const touchMoveZone = document.getElementById('touch-move-zone');
 const touchStickKnob = document.getElementById('touch-stick-knob');
 const touchSprintBtn = document.getElementById('touch-sprint');
+const touchHeadBtn = document.getElementById('touch-head');
 const touchPassBtn = document.getElementById('touch-pass');
 const touchCrossBtn = document.getElementById('touch-cross');
 const touchShootBtn = document.getElementById('touch-shoot');
 
 // --- Renderer, Scene, Camera ---
+const isSoftwareGl = (() => {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    if (!gl) return true;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const gpu = String(gl.getParameter(param));
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+  } catch {
+    return false;
+  }
+})();
+
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: !isSoftwareGl,
+    powerPreference: 'high-performance',
+  });
 } catch {
   loadingScreen.classList.add('is-hidden');
   statusMsg.hidden = false;
@@ -64,15 +88,23 @@ try {
   throw new Error('WebGL initialization failed');
 }
 
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.enabled = !isSoftwareGl;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.26;
+renderer.toneMappingExposure = 1.2;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
+
+// Procedural studio/overcast IBL so skin subsurface sheen, jersey knit, hair, and boots render realistically
+const pmremGenerator = new THREE.PMREMGenerator(renderer);
+const envRoom = new RoomEnvironment();
+scene.environment = pmremGenerator.fromScene(envRoom, 0.04).texture;
+scene.environmentIntensity = 0.42;
+envRoom.dispose();
+pmremGenerator.dispose();
 
 const BASE_FOV = 90; // Ultra-wide GoPro action-cam horizontal feel
 const SPRINT_FOV = 100;
@@ -188,6 +220,12 @@ const player = {
   lastStepSign: 1,
   cutInCooldown: 0,
   cutInTimer: 0,
+  jumpY: 0,
+  jumpVy: 0,
+  headerCooldown: 0,
+  headerWindowTimer: 0,
+  headerPower: 0.72,
+  headerSnapTimer: 0,
   camBank: 0,
   camShake: 0,
   manualLookTimer: 0,
@@ -201,7 +239,7 @@ const state = {
   scoreBlue: 0,
   clockSec: 0,
   goproPure: false,
-  chargeAction: null, // null | 'shot' | 'pass' | 'cross'
+  chargeAction: null, // null | 'shot' | 'pass' | 'cross' | 'head'
   chargePower: 0,
   handKickRecoil: 0,
   goalFreezeTimer: 0,
@@ -215,6 +253,8 @@ const state = {
     'ontouchstart' in window ||
     navigator.maxTouchPoints > 0 ||
     window.matchMedia('(pointer: coarse)').matches,
+  viewMode: 'auto', // 'auto' | 'landscape'
+  isRotatedLandscape: false,
 };
 
 // Input state
@@ -260,6 +300,11 @@ function resetPlayPositions(resetScore = false) {
   player.pitch = -0.11;
   player.stamina = 1.0;
   player.cutInTimer = 0;
+  player.jumpY = 0;
+  player.jumpVy = 0;
+  player.headerCooldown = 0;
+  player.headerWindowTimer = 0;
+  player.headerSnapTimer = 0;
   player.camBank = 0;
 
   ball.pos.set(-17.8, BALL_RADIUS, -21.2);
@@ -276,6 +321,7 @@ function resetPlayPositions(resetScore = false) {
     t.vx = 0;
     t.vz = 0;
     t.kickTimer = 0;
+    t.headerTimer = 0;
     t.diveTimer = 0;
     t.root.rotation.y = Math.PI;
   });
@@ -285,6 +331,7 @@ function resetPlayPositions(resetScore = false) {
     o.vx = 0;
     o.vz = 0;
     o.kickTimer = 0;
+    o.headerTimer = 0;
     o.diveTimer = 0;
     o.root.rotation.y = 0;
   });
@@ -301,15 +348,18 @@ function startCharge(action) {
     return;
   }
   state.chargeAction = action;
-  state.chargePower = 0.2;
+  state.chargePower = action === 'head' ? 0.35 : 0.2;
   powerWrap.hidden = false;
-  powerFill.classList.remove('mode-pass', 'mode-cross');
+  powerFill.classList.remove('mode-pass', 'mode-cross', 'mode-head');
   if (action === 'pass') {
     powerLabel.textContent = 'PASS';
     powerFill.classList.add('mode-pass');
   } else if (action === 'cross') {
     powerLabel.textContent = 'CROSS';
     powerFill.classList.add('mode-cross');
+  } else if (action === 'head') {
+    powerLabel.textContent = 'HEAD';
+    powerFill.classList.add('mode-head');
   } else {
     powerLabel.textContent = 'SHOT';
   }
@@ -336,6 +386,7 @@ function releaseCharge(expectedAction = null) {
   if (action === 'shot') triggerShot(power);
   else if (action === 'pass') triggerPass(power);
   else if (action === 'cross') triggerCross(power);
+  else if (action === 'head') triggerHeader(power);
 }
 
 function getAimForward() {
@@ -348,9 +399,68 @@ function getBallDistance() {
   return Math.hypot(ball.pos.x - player.pos.x, ball.pos.z - player.pos.z);
 }
 
+function tryConnectPlayerHeader() {
+  if (ball.shotCooldown > 0) return false;
+  const dist = getBallDistance();
+  // Head height is ~1.62 + jumpY; generous realistic aerial reach for fun responsive timing
+  if (dist > 3.15 || ball.pos.y < 0.72 || ball.pos.y > 3.45) return false;
+
+  const p = Math.max(0.3, Math.min(1.0, player.headerPower));
+  const aim = getAimForward();
+  const horiz = new THREE.Vector3(aim.x, 0, aim.z).normalize();
+
+  const attackingGoal = horiz.z < -0.25 && player.pos.z < -18;
+  const speed = 15.5 + p * 12.5;
+  let loft = 1.4 + aim.y * 5.2 + p * 2.2;
+  if (attackingGoal) {
+    // Classic downward bullet header toward the corner beneath the crossbar
+    loft = THREE.MathUtils.clamp(0.6 + aim.y * 4.5 + (2.1 - ball.pos.y) * 1.4, -0.4, 3.6);
+  } else {
+    loft = THREE.MathUtils.clamp(loft, 0.8, 7.2);
+  }
+
+  ball.vel.copy(horiz).multiplyScalar(speed);
+  ball.vel.y = loft;
+  ball.spin.set(0, horiz.x * 2.4, 0);
+  ball.shotCooldown = 0.36;
+  ball.lastTouchTeam = 'red';
+  ball.carrier = null;
+  ball.aiTouchLock = 0.26;
+
+  player.headerWindowTimer = 0;
+  player.headerSnapTimer = 0.24;
+  player.camShake = 0.15 * p;
+  state.handKickRecoil = 0.65;
+  audio.playHeader(p);
+  showBanner('HEADER', attackingGoal ? 'Bullet header on goal' : 'Aerial flick', 1.15);
+  return true;
+}
+
+function triggerHeader(powerNorm = 0.72) {
+  if (player.headerCooldown > 0 && player.jumpY <= 0.02) return;
+  const p = Math.max(0.3, Math.min(1.0, powerNorm));
+  player.headerPower = p;
+  player.headerWindowTimer = 0.36;
+
+  if (player.jumpY <= 0.02) {
+    player.jumpVy = 5.65;
+    player.headerCooldown = 0.62;
+    player.stamina = Math.max(0, player.stamina - 0.08);
+    audio.playFootstep(true);
+  }
+
+  tryConnectPlayerHeader();
+}
+
 function triggerShot(powerNorm) {
   const dist = getBallDistance();
-  if (dist > 3.1) return;
+  if (dist > 3.2) return;
+
+  // Contextual aerial header when pressing Shoot on a high ball!
+  if (ball.pos.y >= 1.15) {
+    triggerHeader(powerNorm);
+    return;
+  }
 
   const p = Math.max(0.25, Math.min(1.0, powerNorm));
   const aim = getAimForward();
@@ -377,11 +487,17 @@ function triggerShot(powerNorm) {
 
 function triggerPass(powerNorm = 0.55) {
   // If user doesn't have the ball, calling Pass signals Red teammates to pass back to you!
-  if (getBallDistance() > 3.1) {
+  if (getBallDistance() > 3.2) {
     ball.userCalledPass = true;
     showBanner('CALLING', 'Asking for the pass', 0.85);
     return;
   }
+  // Contextual cushioned header pass when ball is airborne
+  if (ball.pos.y >= 1.15) {
+    triggerHeader(Math.min(0.62, Math.max(0.35, powerNorm)));
+    return;
+  }
+
   const p = Math.max(0.2, Math.min(1.0, powerNorm));
   const aim = getAimForward();
   const horiz = new THREE.Vector3(aim.x, 0, aim.z).normalize();
@@ -457,6 +573,73 @@ function triggerCutIn() {
   player.stamina = Math.max(0, player.stamina - 0.14);
   player.camShake = 0.08;
   audio.playTouch();
+}
+
+function resizeViewport() {
+  const w = Math.max(1, appShell ? appShell.clientWidth : window.innerWidth);
+  const h = Math.max(1, appShell ? appShell.clientHeight : window.innerHeight);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+  post.setSize(w, h);
+}
+
+function applyViewModeLayout() {
+  const isLandscapeMode = state.viewMode === 'landscape';
+  const isPortraitScreen = window.innerHeight > window.innerWidth;
+  state.isRotatedLandscape = isLandscapeMode && isPortraitScreen;
+
+  if (appShell) {
+    appShell.classList.toggle('force-landscape', state.isRotatedLandscape);
+  }
+  if (btnLandscape) {
+    btnLandscape.setAttribute('aria-pressed', String(isLandscapeMode));
+    btnLandscape.textContent = isLandscapeMode ? 'Auto View' : 'Landscape';
+  }
+  if (btnModeAuto && btnModeLandscape) {
+    btnModeAuto.classList.toggle('is-active', !isLandscapeMode);
+    btnModeAuto.setAttribute('aria-pressed', String(!isLandscapeMode));
+    btnModeLandscape.classList.toggle('is-active', isLandscapeMode);
+    btnModeLandscape.setAttribute('aria-pressed', String(isLandscapeMode));
+  }
+
+  requestAnimationFrame(resizeViewport);
+}
+
+async function setViewMode(mode) {
+  state.viewMode = mode === 'landscape' ? 'landscape' : 'auto';
+
+  if (state.viewMode === 'landscape') {
+    try {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch {
+      // Fullscreen may be blocked on some mobile browsers (e.g. iOS Safari)
+    }
+    try {
+      if (screen.orientation && screen.orientation.lock) {
+        await screen.orientation.lock('landscape');
+      }
+    } catch {
+      // Fallback to CSS rotated landscape when portrait
+    }
+  } else {
+    try {
+      screen.orientation?.unlock?.();
+    } catch {
+      // Ignore unsupported unlock
+    }
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Ignore fullscreen exit errors
+    }
+  }
+
+  applyViewModeLayout();
 }
 
 function syncOnScreenControls() {
@@ -542,6 +725,17 @@ btnTouch.addEventListener('click', () => {
   state.showOnScreenControls = !state.showOnScreenControls;
   syncOnScreenControls();
 });
+if (btnLandscape) {
+  btnLandscape.addEventListener('click', () => {
+    setViewMode(state.viewMode === 'landscape' ? 'auto' : 'landscape');
+  });
+}
+if (btnModeAuto) {
+  btnModeAuto.addEventListener('click', () => setViewMode('auto'));
+}
+if (btnModeLandscape) {
+  btnModeLandscape.addEventListener('click', () => setViewMode('landscape'));
+}
 btnCam.addEventListener('click', toggleGoProMode);
 btnSound.addEventListener('click', () => {
   audio.init();
@@ -629,10 +823,12 @@ canvas.addEventListener('touchmove', (e) => {
   for (const t of e.changedTouches) {
     if (t.identifier === lookTouchId) {
       if (e.cancelable) e.preventDefault();
-      const dx = t.clientX - lastTouchLookX;
-      const dy = t.clientY - lastTouchLookY;
+      const rawDx = t.clientX - lastTouchLookX;
+      const rawDy = t.clientY - lastTouchLookY;
       lastTouchLookX = t.clientX;
       lastTouchLookY = t.clientY;
+      const dx = state.isRotatedLandscape ? rawDy : rawDx;
+      const dy = state.isRotatedLandscape ? -rawDx : rawDy;
       const touchSens = 0.0052;
       player.yaw -= dx * touchSens;
       player.pitch = THREE.MathUtils.clamp(player.pitch - dy * touchSens * 0.72, -0.78, 0.52);
@@ -672,6 +868,8 @@ window.addEventListener('keydown', (e) => {
     startCharge('pass');
   } else if (e.code === 'KeyQ' && !state.chargeAction) {
     startCharge('cross');
+  } else if ((e.code === 'KeyH' || e.code === 'KeyV') && !state.chargeAction) {
+    startCharge('head');
   } else if (e.code === 'KeyF') {
     triggerCutIn();
   } else if (e.code === 'KeyC') {
@@ -692,6 +890,8 @@ window.addEventListener('keyup', (e) => {
     releaseCharge('pass');
   } else if (e.code === 'KeyQ') {
     releaseCharge('cross');
+  } else if (e.code === 'KeyH' || e.code === 'KeyV') {
+    releaseCharge('head');
   }
 });
 
@@ -706,8 +906,10 @@ if (touchMoveZone) {
     const rect = touchMoveZone.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
-    let dx = clientX - cx;
-    let dy = clientY - cy;
+    const rawDx = clientX - cx;
+    const rawDy = clientY - cy;
+    let dx = state.isRotatedLandscape ? rawDy : rawDx;
+    let dy = state.isRotatedLandscape ? -rawDx : rawDy;
     const d = Math.hypot(dx, dy);
     if (d > maxR) {
       dx = (dx / d) * maxR;
@@ -787,16 +989,12 @@ if (touchMoveZone) {
   bindChargeButton(touchPassBtn, 'pass');
   bindChargeButton(touchCrossBtn, 'cross');
   bindChargeButton(touchShootBtn, 'shot');
+  if (touchHeadBtn) bindChargeButton(touchHeadBtn, 'head');
 }
 
-window.addEventListener('resize', () => {
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
-  renderer.setSize(w, h);
-  post.setSize(w, h);
-});
+window.addEventListener('resize', applyViewModeLayout);
+window.addEventListener('orientationchange', applyViewModeLayout);
+document.addEventListener('fullscreenchange', applyViewModeLayout);
 
 // --- Simulation Update ---
 function updatePlayer(dt) {
@@ -823,6 +1021,23 @@ function updatePlayer(dt) {
   else player.stamina = Math.min(1, player.stamina + dt * 0.16);
 
   if (player.cutInCooldown > 0) player.cutInCooldown = Math.max(0, player.cutInCooldown - dt);
+  if (player.headerCooldown > 0) player.headerCooldown = Math.max(0, player.headerCooldown - dt);
+  if (player.headerSnapTimer > 0) player.headerSnapTimer = Math.max(0, player.headerSnapTimer - dt);
+
+  // Player vertical jump physics for aerial headers
+  if (player.jumpY > 0 || player.jumpVy > 0) {
+    player.jumpY += player.jumpVy * dt;
+    player.jumpVy -= 18.6 * dt;
+    if (player.jumpY <= 0) {
+      player.jumpY = 0;
+      player.jumpVy = 0;
+      audio.playFootstep(false);
+    }
+  }
+  if (player.headerWindowTimer > 0) {
+    player.headerWindowTimer = Math.max(0, player.headerWindowTimer - dt);
+    tryConnectPlayerHeader();
+  }
 
   const forwardVec = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   const rightVec = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
@@ -852,10 +1067,10 @@ function updatePlayer(dt) {
   player.pos.x = THREE.MathUtils.clamp(player.pos.x, -PITCH.halfW - 2.6, PITCH.halfW + 2.6);
   player.pos.z = THREE.MathUtils.clamp(player.pos.z, -PITCH.halfL - 2.6, PITCH.halfL + 2.6);
 
-  // Stride phase & footstep sounds
+  // Stride phase & footstep sounds (paused while airborne during jump/header)
   const speed = Math.hypot(player.vel.x, player.vel.z);
   const speedNorm = Math.min(1, speed / 9.1);
-  if (speed > 0.6) {
+  if (speed > 0.6 && player.jumpY <= 0.02) {
     player.stepPhase += dt * (4.2 + speedNorm * 7.8);
     const sign = Math.sin(player.stepPhase) >= 0 ? 1 : -1;
     if (sign !== player.lastStepSign) {
@@ -1100,6 +1315,22 @@ function aiKickBall(kicker, targetX, targetZ, speed, loft = 1.2, spinY = 0) {
   audio.playKick(Math.min(0.85, speed / 26));
 }
 
+function aiHeadBall(headerRig, targetX, targetZ, speed, loft = 1.4, spinY = 0) {
+  const dx = targetX - ball.pos.x;
+  const dz = targetZ - ball.pos.z;
+  const dist = Math.hypot(dx, dz) || 1;
+  ball.vel.set((dx / dist) * speed, loft, (dz / dist) * speed);
+  ball.spin.set(0, spinY, 0);
+  ball.carrier = null;
+  ball.aiTouchLock = 0.36;
+  ball.shotCooldown = 0.28;
+  ball.lastTouchTeam = headerRig.team;
+  headerRig.headerTimer = 0.54;
+  headerRig.passHoldTimer = 0;
+  headerRig.root.rotation.y = Math.atan2(dx, dz);
+  audio.playHeader(Math.min(0.95, speed / 22));
+}
+
 function updateAI(dt) {
   if (ball.aiTouchLock > 0) ball.aiTouchLock = Math.max(0, ball.aiTouchLock - dt);
 
@@ -1120,19 +1351,59 @@ function updateAI(dt) {
     if (d < closestWhiteD) { closestWhiteD = d; closestWhite = o; }
   });
 
-  // --- RED TEAMMATES (Active runs, receiving passes, passing to each other & back to you!) ---
+  // --- RED TEAMMATES (Active runs, aerial headers, passing & shooting!) ---
   teammates.forEach((t, idx) => {
     if (t.role === 'gk') {
-      const targetX = THREE.MathUtils.clamp(ball.pos.x * 0.28, -3.0, 3.0);
+      const targetX = THREE.MathUtils.clamp(ball.pos.x * 0.34, -3.1, 3.1);
       const dx = targetX - t.root.position.x;
-      t.vx = THREE.MathUtils.lerp(t.vx, THREE.MathUtils.clamp(dx * 4.5, -5.5, 5.5), dt * 5);
+      t.vx = THREE.MathUtils.lerp(t.vx, THREE.MathUtils.clamp(dx * 4.8, -5.8, 5.8), dt * 5.2);
       t.root.position.x += t.vx * dt;
       t.root.rotation.y = Math.atan2(ball.pos.x - t.root.position.x, ball.pos.z - t.root.position.z);
+
+      // Home Red GK dives to parry White shots & headers (well-placed corner finishes still score!)
+      const distToBall = Math.hypot(ball.pos.x - t.root.position.x, ball.pos.z - t.root.position.z);
+      if (ball.vel.z > 8 && distToBall < 1.75 && ball.pos.y < 2.15 && t.diveTimer <= 0 && state.goalFreezeTimer <= 0) {
+        t.diveDir = ball.pos.x > t.root.position.x ? 1 : -1;
+        t.diveTimer = 0.65;
+        ball.vel.z = -Math.abs(ball.vel.z) * 0.45;
+        ball.vel.x += (ball.pos.x > t.root.position.x ? 1 : -1) * 5.5;
+        ball.vel.y = 3.0;
+        ball.carrier = null;
+        ball.aiTouchLock = 0.3;
+        audio.playKick(0.6);
+        showBanner('KEEPER SAVE', 'Red keeper denies WHT', 1.2);
+      }
+
       t.updateAnimation(dt, Math.abs(t.vx), ball.pos);
       return;
     }
 
     const distBall = Math.hypot(ball.pos.x - t.root.position.x, ball.pos.z - t.root.position.z);
+
+    // Aerial heading for Red teammates (attacking headers on crosses & defensive clearances)
+    if (
+      ball.aiTouchLock <= 0 &&
+      ball.carrier === null &&
+      distBall < 2.25 &&
+      ball.pos.y >= 1.15 &&
+      ball.pos.y <= 2.85 &&
+      t.headerTimer <= 0 &&
+      state.goalFreezeTimer <= 0
+    ) {
+      if (t.root.position.z < -26 && Math.abs(t.root.position.x) < 19) {
+        const aimCorner = (Math.random() > 0.5 ? 1 : -1) * (1.5 + Math.random() * 1.65);
+        aiHeadBall(t, aimCorner, -PITCH.halfL - 1.5, 20.5, 1.35, aimCorner * -0.8);
+        showBanner('TEAM HEADER', `#${t.number} leaps for a header!`, 1.2);
+      } else if (t.root.position.z > 24) {
+        // Defensive clearing header away from our South Goal
+        aiHeadBall(t, t.root.position.x * 0.6, t.root.position.z - 22, 16.5, 4.4);
+      } else {
+        // Midfield aerial flick forward
+        aiHeadBall(t, player.pos.x * 0.5, t.root.position.z - 16, 14.5, 2.8);
+      }
+      t.updateAnimation(dt, Math.hypot(t.vx, t.vz), ball.pos);
+      return;
+    }
 
     // Check if this Red teammate takes possession of a loose / passed ball
     if (
@@ -1140,7 +1411,7 @@ function updateAI(dt) {
       ball.carrier !== 'player' &&
       ball.carrier !== t &&
       distBall < 1.35 &&
-      ball.pos.y < 1.25 &&
+      ball.pos.y < 1.15 &&
       state.goalFreezeTimer <= 0
     ) {
       ball.carrier = t;
@@ -1179,22 +1450,26 @@ function updateAI(dt) {
           aiKickBall(t, aimCorner, -PITCH.halfL - 1.5, 22.5, 3.6, aimCorner * -1.1);
           showBanner('TEAM SHOT', `#${t.number} strikes on goal`, 1.0);
         } else {
-          // 2. Pass to user if user called for it OR user is open ahead/on the wing
+          // 2. Pass or lofted aerial cross to user if user called for it OR user is open!
           const distToUser = Math.hypot(player.pos.x - t.root.position.x, player.pos.z - t.root.position.z);
           if (ball.userCalledPass || (distToUser > 5 && distToUser < 36 && Math.random() < 0.48)) {
             const leadX = player.pos.x + player.vel.x * 0.45;
             const leadZ = player.pos.z + player.vel.z * 0.45;
+            const sendAerialCross = player.pos.z < -26 && distToUser > 10 && Math.random() < 0.55;
             const passSpeed = THREE.MathUtils.clamp(12 + distToUser * 0.35, 13, 21);
-            aiKickBall(t, leadX, leadZ, passSpeed, 0.9);
+            aiKickBall(t, leadX, leadZ, passSpeed, sendAerialCross ? 6.8 : 0.9, sendAerialCross ? 2.2 : 0);
             ball.userCalledPass = false;
-            showBanner('PASS', `#${t.number} plays it to you`, 0.95);
+            showBanner(
+              sendAerialCross ? 'CROSS TO YOU' : 'PASS',
+              sendAerialCross ? `#${t.number} lofts it — press H to head!` : `#${t.number} plays it to you`,
+              1.15
+            );
           } else {
             // 3. Pass to another open Red teammate!
             const candidates = teammates.filter(
               (other) => other !== t && other.role !== 'gk' &&
                 Math.hypot(other.root.position.x - t.root.position.x, other.root.position.z - t.root.position.z) > 6
             );
-            // Prefer teammates further upfield
             candidates.sort((a, b) => a.root.position.z - b.root.position.z);
             const target = candidates[Math.floor(Math.random() * Math.min(3, candidates.length))];
             if (target) {
@@ -1242,13 +1517,13 @@ function updateAI(dt) {
       maxS = 5.6;
     } else if (t.role === 'cm' || t.role === 'cdm') {
       tx = THREE.MathUtils.clamp(t.homeX + ball.pos.x * 0.28 + waveX * 0.6, -22, 22);
-      tz = THREE.MathUtils.clamp(ball.pos.z + 9 + waveZ * 0.5, -28, 22);
+      tz = THREE.MathUtils.clamp(ball.pos.z + 9 + waveZ * 0.5, -28, 28);
     } else if (t.role === 'lb' || t.role === 'rb') {
       tx = THREE.MathUtils.clamp(t.homeX + waveX * 0.5, -29, 29);
-      tz = THREE.MathUtils.clamp(ball.pos.z + 11 + waveZ * 0.5, -26, 28);
+      tz = THREE.MathUtils.clamp(ball.pos.z + 11 + waveZ * 0.5, -26, 36);
     } else {
       tx = THREE.MathUtils.clamp(t.homeX + ball.pos.x * 0.25 + waveX * 0.4, -20, 20);
-      tz = THREE.MathUtils.clamp(ball.pos.z + 22, -6, 36);
+      tz = THREE.MathUtils.clamp(ball.pos.z + 18, -6, 42);
     }
 
     const dx = tx - t.root.position.x;
@@ -1273,7 +1548,8 @@ function updateAI(dt) {
     t.updateAnimation(dt, speed, ball.pos);
   });
 
-  // --- WHITE OPPONENTS (Bright kit: active pressing, intercepting, and counter-passing!) ---
+  // --- WHITE OPPONENTS (Pressing, counter-attacking, aerial headers, and scoring on South Goal!) ---
+  const whiteAttacking = (ball.carrier && ball.carrier.team === 'white') || ball.lastTouchTeam === 'white';
   opponents.forEach((o, idx) => {
     if (o.role === 'gk') {
       const targetX = THREE.MathUtils.clamp(ball.pos.x * 0.34, -3.2, 3.2);
@@ -1300,12 +1576,37 @@ function updateAI(dt) {
 
     const distBall = Math.hypot(ball.pos.x - o.root.position.x, ball.pos.z - o.root.position.z);
 
+    // Aerial heading for White opponents (scoring headers on South Goal & defensive clearances on North Goal!)
+    if (
+      ball.aiTouchLock <= 0 &&
+      ball.carrier === null &&
+      distBall < 2.2 &&
+      ball.pos.y >= 1.15 &&
+      ball.pos.y <= 2.85 &&
+      o.headerTimer <= 0 &&
+      state.goalFreezeTimer <= 0
+    ) {
+      if (o.root.position.z > 25 && Math.abs(o.root.position.x) < 19) {
+        const aimCorner = (Math.random() > 0.5 ? 1 : -1) * (1.6 + Math.random() * 1.6);
+        aiHeadBall(o, aimCorner, PITCH.halfL + 1.5, 20.5, 1.3, aimCorner * -0.8);
+        showBanner('OPPONENT HEADER', `WHT #${o.number} heads at goal!`, 1.25);
+      } else if (o.root.position.z < -24) {
+        // Defensive clearing header out of White penalty box
+        aiHeadBall(o, o.root.position.x * 0.7, o.root.position.z + 22, 16.5, 4.4);
+      } else {
+        // Midfield aerial flick toward South Goal
+        aiHeadBall(o, o.root.position.x * 0.5, o.root.position.z + 18, 15.0, 2.8);
+      }
+      o.updateAnimation(dt, Math.hypot(o.vx, o.vz), ball.pos);
+      return;
+    }
+
     // Opponent wins/controls loose ball or intercepts
     if (
       ball.aiTouchLock <= 0 &&
       ball.carrier !== o &&
-      distBall < 1.15 &&
-      ball.pos.y < 1.1 &&
+      distBall < 1.18 &&
+      ball.pos.y < 1.15 &&
       state.goalFreezeTimer <= 0
     ) {
       if (ball.carrier === 'player') {
@@ -1320,21 +1621,22 @@ function updateAI(dt) {
       } else {
         ball.carrier = o;
         ball.lastTouchTeam = 'white';
-        o.passHoldTimer = 0.6 + Math.random() * 0.65;
+        o.passHoldTimer = 0.65 + Math.random() * 0.7;
         audio.playTouch();
       }
     }
 
-    // If White opponent currently has the ball: dribble south & pass to White teammates!
+    // If White opponent currently has the ball: drive south, cross, pass progressively, and SHOOT TO SCORE!
     if (ball.carrier === o && state.goalFreezeTimer <= 0) {
-      const dribSpeed = 5.1;
-      const tx = o.homeX * 0.35;
-      const tz = 44;
+      const isForward = o.role === 'st' || o.role === 'cam' || o.role === 'lw' || o.role === 'rw';
+      const dribSpeed = isForward ? 6.15 : 5.55;
+      const tx = THREE.MathUtils.clamp(o.root.position.x * 0.42, -10.5, 10.5);
+      const tz = 47.0;
       const dx = tx - o.root.position.x;
       const dz = tz - o.root.position.z;
       const d = Math.hypot(dx, dz) || 1;
-      o.vx = THREE.MathUtils.lerp(o.vx, (dx / d) * dribSpeed, dt * 4.8);
-      o.vz = THREE.MathUtils.lerp(o.vz, (dz / d) * dribSpeed, dt * 4.8);
+      o.vx = THREE.MathUtils.lerp(o.vx, (dx / d) * dribSpeed, dt * 5.2);
+      o.vz = THREE.MathUtils.lerp(o.vz, (dz / d) * dribSpeed, dt * 5.2);
       o.root.position.x += o.vx * dt;
       o.root.position.z += o.vz * dt;
       o.root.rotation.y = Math.atan2(o.vx, o.vz);
@@ -1346,22 +1648,45 @@ function updateAI(dt) {
       ball.vel.set(o.vx, 0, o.vz);
 
       o.passHoldTimer -= dt;
-      if (o.passHoldTimer <= 0) {
+      const inShootingZone = o.root.position.z > 28 && Math.abs(o.root.position.x) < 18.5;
+      const inCrossingZone = o.root.position.z > 29 && Math.abs(o.root.position.x) >= 15.5;
+
+      // 1. Shoot on South Goal when in scoring range!
+      if (inShootingZone && (o.passHoldTimer <= 0.12 || o.root.position.z > 35.5)) {
+        const cornerSign = o.root.position.x > 0 ? -1 : 1;
+        const aimCorner = (Math.random() < 0.7 ? cornerSign : -cornerSign) * (1.75 + Math.random() * 1.45);
+        const shotSpeed = 21.5 + Math.random() * 4.8;
+        const shotLoft = 2.0 + Math.random() * 2.4;
+        aiKickBall(o, aimCorner, PITCH.halfL + 1.8, shotSpeed, shotLoft, aimCorner * -1.0);
+        showBanner('OPPONENT SHOT', `WHT #${o.number} strikes on goal!`, 1.2);
+      } else if (inCrossingZone && o.passHoldTimer <= 0) {
+        // 2. Whip an aerial cross into Red's penalty box for a White header!
+        const crossX = (Math.random() - 0.5) * 7.5;
+        const crossZ = 42.5 + Math.random() * 3.0;
+        const cd = Math.hypot(crossX - o.root.position.x, crossZ - o.root.position.z);
+        aiKickBall(o, crossX, crossZ, THREE.MathUtils.clamp(13 + cd * 0.28, 14, 21), 6.9, o.root.position.x > 0 ? -2.8 : 2.8);
+        showBanner('OPPONENT CROSS', `WHT #${o.number} whips it in!`, 1.1);
+      } else if (o.passHoldTimer <= 0) {
+        // 3. Progressive counter-attack pass to White teammates further upfield (south)
         const mates = opponents.filter(
           (m) => m !== o && m.role !== 'gk' &&
+            m.root.position.z > o.root.position.z + 2.5 &&
             Math.hypot(m.root.position.x - o.root.position.x, m.root.position.z - o.root.position.z) > 6
         );
-        mates.sort((a, b) => b.root.position.z - a.root.position.z);
-        const target = mates[Math.floor(Math.random() * Math.min(3, mates.length))];
-        if (target) {
+        if (mates.length > 0) {
+          mates.sort((a, b) => b.root.position.z - a.root.position.z);
+          const target = mates[Math.floor(Math.random() * Math.min(2, mates.length))];
           const md = Math.hypot(target.root.position.x - o.root.position.x, target.root.position.z - o.root.position.z);
           aiKickBall(
             o,
             target.root.position.x + target.vx * 0.35,
-            target.root.position.z + target.vz * 0.35 + 1.5,
-            THREE.MathUtils.clamp(12 + md * 0.34, 13, 20),
+            target.root.position.z + target.vz * 0.35 + 2.2,
+            THREE.MathUtils.clamp(13 + md * 0.38, 14, 22),
             1.0
           );
+        } else {
+          // Keep driving forward toward goal if already furthest attacker!
+          o.passHoldTimer = 0.5;
         }
       }
 
@@ -1369,43 +1694,53 @@ function updateAI(dt) {
       return;
     }
 
-    // Active defending & dynamic counter-attacking runs
+    // Active defending & aggressive counter-attacking runs toward South Goal
     const waveX = Math.sin(elapsed * 0.9 + idx * 1.7) * 3.4;
     const waveZ = Math.cos(elapsed * 0.78 + idx * 1.3) * 3.0;
     let tx = o.homeX + waveX;
     let tz = o.homeZ + waveZ;
-    let speedLimit = 4.6;
+    let speedLimit = 4.9;
 
     if (o === closestWhite && (!ball.carrier || ball.carrier === 'player' || ball.carrier.team === 'red')) {
       // Closest defender actively closes down the ball
       tx = ball.pos.x * 0.94;
-      tz = ball.pos.z - 1.6;
-      speedLimit = 5.6;
+      tz = ball.pos.z - 1.5;
+      speedLimit = 5.85;
+    } else if (whiteAttacking && o.role === 'st') {
+      // Striker sprints into Red's penalty box for shots & headers
+      tx = THREE.MathUtils.clamp(ball.pos.x * 0.35 + waveX * 0.6, -8.5, 8.5);
+      tz = THREE.MathUtils.clamp(ball.pos.z + 14 + waveZ * 0.4, 16, 44.5);
+      speedLimit = 6.4;
+    } else if (whiteAttacking && (o.role === 'cam' || o.role === 'lw' || o.role === 'rw')) {
+      // Supporting attackers flood forward on the counter
+      const wideBias = o.role === 'lw' ? 16 : o.role === 'rw' ? -16 : 0;
+      tx = THREE.MathUtils.clamp(wideBias + ball.pos.x * 0.3 + waveX * 0.6, -24, 24);
+      tz = THREE.MathUtils.clamp(ball.pos.z + 10 + waveZ * 0.5, 4, 41);
+      speedLimit = 6.0;
+    } else if (whiteAttacking && (o.role === 'cm' || o.role === 'cdm')) {
+      tx = THREE.MathUtils.clamp(o.homeX + ball.pos.x * 0.3 + waveX * 0.5, -20, 20);
+      tz = THREE.MathUtils.clamp(ball.pos.z + 4 + waveZ * 0.5, -14, 30);
+      speedLimit = 5.4;
     } else if (o.role === 'rb') {
       tx = THREE.MathUtils.clamp(ball.pos.x * 0.88 + 2.4, -26, 8);
-      tz = THREE.MathUtils.clamp(ball.pos.z - 3.6 + waveZ * 0.4, -44, 6);
+      tz = THREE.MathUtils.clamp(ball.pos.z - 3.6 + waveZ * 0.4, -44, 10);
       speedLimit = 5.3;
     } else if (o.role === 'cdm') {
       tx = THREE.MathUtils.clamp(ball.pos.x * 0.72 + 5.2 + waveX * 0.5, -18, 18);
-      tz = THREE.MathUtils.clamp(ball.pos.z - 5.2 + waveZ * 0.5, -40, 12);
+      tz = THREE.MathUtils.clamp(ball.pos.z - 5.2 + waveZ * 0.5, -40, 14);
       speedLimit = 4.9;
     } else if (o.role === 'cb') {
       tx = THREE.MathUtils.clamp(o.homeX * 0.55 + ball.pos.x * 0.45, -14, 14);
-      tz = THREE.MathUtils.clamp(Math.min(-28, ball.pos.z - 7.5), -45, -16);
-      speedLimit = 4.7;
-    } else if (ball.carrier && ball.carrier.team === 'white') {
-      // Support counter-attack upfield
-      tx = THREE.MathUtils.clamp(o.homeX + waveX, -28, 28);
-      tz = THREE.MathUtils.clamp(ball.pos.z + 12 + waveZ, -20, 38);
-      speedLimit = 5.4;
+      tz = THREE.MathUtils.clamp(Math.min(-24, ball.pos.z - 7.5), -45, -12);
+      speedLimit = 4.8;
     }
 
     const dx = tx - o.root.position.x;
     const dz = tz - o.root.position.z;
     const d = Math.hypot(dx, dz);
     if (d > 0.55) {
-      o.vx = THREE.MathUtils.lerp(o.vx, (dx / d) * Math.min(speedLimit, d * 1.7), dt * 4.2);
-      o.vz = THREE.MathUtils.lerp(o.vz, (dz / d) * Math.min(speedLimit, d * 1.7), dt * 4.2);
+      o.vx = THREE.MathUtils.lerp(o.vx, (dx / d) * Math.min(speedLimit, d * 1.7), dt * 4.4);
+      o.vz = THREE.MathUtils.lerp(o.vz, (dz / d) * Math.min(speedLimit, d * 1.7), dt * 4.4);
     } else {
       o.vx *= 0.86;
       o.vz *= 0.86;
@@ -1498,9 +1833,15 @@ function updateCamera(elapsed, dt) {
     shakeY = (Math.random() - 0.5) * player.camShake;
   }
 
-  camera.position.set(player.pos.x + bobX + shakeX, 1.62 + bobY + shakeY, player.pos.z);
+  let headerNod = 0;
+  if (!reducedMotion && player.headerSnapTimer > 0) {
+    const snapT = 1 - player.headerSnapTimer / 0.24;
+    headerNod = -Math.sin(snapT * Math.PI) * 0.16;
+  }
 
-  const euler = new THREE.Euler(player.pitch, player.yaw, player.camBank, 'YXZ');
+  camera.position.set(player.pos.x + bobX + shakeX, 1.62 + player.jumpY + bobY + shakeY, player.pos.z);
+
+  const euler = new THREE.Euler(player.pitch + headerNod, player.yaw, player.camBank, 'YXZ');
   camera.quaternion.setFromEuler(euler);
 }
 
@@ -1508,8 +1849,27 @@ function updateCamera(elapsed, dt) {
 let lastTimeMs = performance.now();
 let elapsed = 0;
 
+function afterDraw(cb) {
+  const gl = renderer.getContext();
+  if (!gl || typeof gl.fenceSync !== 'function') {
+    window.setTimeout(cb, 80);
+    return;
+  }
+  const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  gl.flush();
+  const poll = () => {
+    const s = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+    if (s === gl.UNSIGNALED) {
+      window.setTimeout(poll, 5);
+    } else {
+      if (sync) gl.deleteSync(sync);
+      window.setTimeout(cb, 80);
+    }
+  };
+  window.setTimeout(poll, 5);
+}
+
 function animate(nowMs = performance.now()) {
-  requestAnimationFrame(animate);
   const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastTimeMs) / 1000));
   lastTimeMs = nowMs;
   elapsed += dt;
@@ -1535,8 +1895,8 @@ function animate(nowMs = performance.now()) {
     // Gentle idle animation on title / pause screen so the world stays alive
     ballMesh.position.copy(ball.pos);
     ballShadow.position.set(ball.pos.x, 0.03, ball.pos.z);
-    teammates.forEach((t) => t.updateAnimation(dt, 0.25));
-    opponents.forEach((o) => o.updateAnimation(dt, 0.25));
+    teammates.forEach((t) => t.updateAnimation(dt, 0.25, ball.pos));
+    opponents.forEach((o) => o.updateAnimation(dt, 0.25, ball.pos));
   }
 
   if (state.bannerTimer > 0) {
@@ -1547,7 +1907,13 @@ function animate(nowMs = performance.now()) {
   }
 
   updateCamera(elapsed, dt);
-  post.composer.render();
+  if (isSoftwareGl) {
+    renderer.render(scene, camera);
+    afterDraw(() => animate(performance.now()));
+  } else {
+    post.composer.render();
+    requestAnimationFrame(animate);
+  }
 }
 
 // Hide loading screen once first frame is ready
