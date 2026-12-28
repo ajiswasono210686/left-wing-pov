@@ -28,23 +28,8 @@
       <img id="pov-hand-right" class="pov-hand pov-hand-right" src="/pov-hand-right.png" width="757" height="839" alt="" />
     </div>
 
-    <!-- Clean Top HUD: Scoreboard top-left, single Settings/Menu button top-right -->
+    <!-- Clean Top HUD: single Settings/Menu button top-right (score & clock live on the giant stadium scoreboard) -->
     <header class="hud-top" id="hud-top" hidden>
-      <section class="scoreboard" aria-label="Match score and clock">
-        <div class="team-chip">
-          <span id="swatch-home" class="kit-swatch kit-red" aria-hidden="true"></span>
-          <span class="team-code">RED</span>
-          <strong id="score-red" class="score-num">0</strong>
-        </div>
-        <span class="score-sep" aria-hidden="true">:</span>
-        <div class="team-chip">
-          <strong id="score-blue" class="score-num">0</strong>
-          <span class="team-code">WHT</span>
-          <span id="swatch-away" class="kit-swatch kit-white" aria-hidden="true"></span>
-        </div>
-        <time id="match-clock" class="clock" aria-live="off">00:00</time>
-      </section>
-
       <nav class="hud-actions" aria-label="Game menu">
         <button type="button" id="btn-menu" class="hud-menu-btn" aria-label="Open settings and menu" title="Menu & Settings">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

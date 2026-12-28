@@ -821,8 +821,8 @@ function createSponsorBoardsAndTifos() {
       tifoSwapped = Boolean(swapped);
       syncTifoMaps();
     },
-    updateScoreboard(scoreRed, scoreBlue, clockStr, homeHex, awayHex) {
-      scoreboardTexObj.draw(scoreRed, scoreBlue, clockStr, homeHex, awayHex);
+    updateScoreboard(scoreRed, scoreBlue, clockStr, homeHex, awayHex, homeName, awayName) {
+      scoreboardTexObj.draw(scoreRed, scoreBlue, clockStr, homeHex, awayHex, homeName, awayName);
     },
     setNight(isNight) {
       tifoNorth.mat.emissiveIntensity = isNight ? 0.72 : 0.05;
@@ -968,8 +968,8 @@ export function buildEnvironment(scene) {
     setTifoSwapped(swapped) {
       sponsors.setTifoSwapped(swapped);
     },
-    updateScoreboard(scoreRed, scoreBlue, clockStr, homeHex, awayHex) {
-      sponsors.updateScoreboard(scoreRed, scoreBlue, clockStr, homeHex, awayHex);
+    updateScoreboard(scoreRed, scoreBlue, clockStr, homeHex, awayHex, homeName, awayName) {
+      sponsors.updateScoreboard(scoreRed, scoreBlue, clockStr, homeHex, awayHex, homeName, awayName);
     },
     update(dt, elapsed) {
       sky.material.uniforms.uTime.value = elapsed;

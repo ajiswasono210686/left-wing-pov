@@ -152,7 +152,7 @@ button:focus-visible {
   right: 14px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
   z-index: 10;
   pointer-events: none;

@@ -28,11 +28,6 @@ const statusMsg = document.getElementById('status-msg');
 
 const hudTop = document.getElementById('hud-top');
 const hudBottom = document.getElementById('hud-bottom');
-const scoreRedEl = document.getElementById('score-red');
-const scoreBlueEl = document.getElementById('score-blue');
-const swatchHomeEl = document.getElementById('swatch-home');
-const swatchAwayEl = document.getElementById('swatch-away');
-const clockEl = document.getElementById('match-clock');
 const kitHomeColorsEl = document.getElementById('kit-home-colors');
 const kitHomePatternsEl = document.getElementById('kit-home-patterns');
 const kitAwayColorsEl = document.getElementById('kit-away-colors');
@@ -266,6 +261,7 @@ const state = {
   half: 1, // 1 = First Half (00:00 - 05:00), 2 = Second Half (05:00 - 10:00)
   halfTimeTimer: 0,
   clockSec: 0,
+  clockLabel: '1H 00:00',
   goproPure: false,
   chargeAction: null, // null | 'shot' | 'pass' | 'cross' | 'head'
   chargePower: 0,
@@ -439,6 +435,14 @@ function syncKitPickerUI() {
   syncGroup(kitAwayPatternsEl, state.awayKitPattern, 'pattern');
 }
 
+function getHomeTeamName() {
+  return getKitColor(state.homeKitColor).label.toUpperCase();
+}
+
+function getAwayTeamName() {
+  return getKitColor(state.awayKitColor).label.toUpperCase();
+}
+
 function applyTeamKit(teamKey, colorId, patternId) {
   if (teamKey === 'red') {
     if (colorId === state.awayKitColor) {
@@ -446,13 +450,11 @@ function applyTeamKit(teamKey, colorId, patternId) {
       const fallbackAway = colorId === 'white' ? 'blue' : 'white';
       state.awayKitColor = fallbackAway;
       updateTeamGlbKit('white', state.awayKitColor, state.awayKitPattern);
-      if (swatchAwayEl) swatchAwayEl.style.background = getKitColor(state.awayKitColor).hex;
     }
     state.homeKitColor = colorId;
     state.homeKitPattern = patternId;
     const cfg = getKitColor(colorId);
     updateTeamGlbKit('red', colorId, patternId);
-    if (swatchHomeEl) swatchHomeEl.style.background = cfg.hex;
     povLimbs.setKitColors(cfg.shortsHex, cfg.hex);
     recolorPovHandSleeves(colorId);
   } else {
@@ -461,28 +463,28 @@ function applyTeamKit(teamKey, colorId, patternId) {
       state.homeKitColor = fallbackHome;
       const homeCfg = getKitColor(fallbackHome);
       updateTeamGlbKit('red', state.homeKitColor, state.homeKitPattern);
-      if (swatchHomeEl) swatchHomeEl.style.background = homeCfg.hex;
       povLimbs.setKitColors(homeCfg.shortsHex, homeCfg.hex);
       recolorPovHandSleeves(fallbackHome);
     }
     state.awayKitColor = colorId;
     state.awayKitPattern = patternId;
-    const cfg = getKitColor(colorId);
     updateTeamGlbKit('white', colorId, patternId);
-    if (swatchAwayEl) swatchAwayEl.style.background = cfg.hex;
   }
   syncKitPickerUI();
   syncGiantScoreboard();
 }
 
 function syncGiantScoreboard() {
-  const clockStr = clockEl?.textContent || '1H 00:00';
+  const homeCfg = getKitColor(state.homeKitColor);
+  const awayCfg = getKitColor(state.awayKitColor);
   env.updateScoreboard(
     state.scoreRed,
     state.scoreBlue,
-    clockStr,
-    getKitColor(state.homeKitColor).hex,
-    getKitColor(state.awayKitColor).hex
+    state.clockLabel,
+    homeCfg.hex,
+    awayCfg.hex,
+    homeCfg.label.toUpperCase(),
+    awayCfg.label.toUpperCase()
   );
 }
 
@@ -547,9 +549,7 @@ function resetPlayPositions(resetScore = false, kickoffTeam = 'red') {
     state.halfTimeTimer = 0;
     state.clockSec = 0;
     state.nextKickoffTeam = 'red';
-    scoreRedEl.textContent = '0';
-    scoreBlueEl.textContent = '0';
-    clockEl.textContent = '1H 00:00';
+    state.clockLabel = '1H 00:00';
     env.setTifoSwapped(false);
     syncGiantScoreboard();
     kickoffTeam = 'red';
@@ -1164,9 +1164,11 @@ function finishMatchFullTime() {
 
   const r = state.scoreRed;
   const w = state.scoreBlue;
-  const resultText = r > w ? 'RED Menang!' : w > r ? 'WHT Menang!' : 'Pertandingan Seri!';
+  const homeName = getHomeTeamName();
+  const awayName = getAwayTeamName();
+  const resultText = r > w ? `${homeName} Menang!` : w > r ? `${awayName} Menang!` : 'Pertandingan Seri!';
   overlayTitle.textContent = `FULL TIME  ${r} : ${w}`;
-  overlayDesc.textContent = `${resultText} Pertandingan 2x5 menit selesai.`;
+  overlayDesc.textContent = `${homeName} ${r} - ${w} ${awayName} • ${resultText}`;
   btnStart.hidden = true;
   btnResume.hidden = true;
   btnOverlayReset.textContent = 'Main Lagi';
@@ -1854,7 +1856,7 @@ function updateBall(dt) {
   if (state.goalFreezeTimer <= 0) {
     if (ball.pos.z < -PITCH.halfL - 0.12 && Math.abs(ball.pos.x) < hw - 0.12 && ball.pos.y < PITCH.goalHeight) {
       state.scoreRed += 1;
-      scoreRedEl.textContent = String(state.scoreRed);
+      syncGiantScoreboard();
       env.northGoal.ripple = 1.0;
       audio.playNetSwish();
       audio.playGoalCheer();
@@ -1869,7 +1871,7 @@ function updateBall(dt) {
       ball.vel.multiplyScalar(0.32);
     } else if (ball.pos.z > PITCH.halfL + 0.12 && Math.abs(ball.pos.x) < hw - 0.12 && ball.pos.y < PITCH.goalHeight) {
       state.scoreBlue += 1;
-      scoreBlueEl.textContent = String(state.scoreBlue);
+      syncGiantScoreboard();
       env.southGoal.ripple = 1.0;
       audio.playNetSwish();
       audio.playWhistle(true);
@@ -3167,7 +3169,7 @@ function animate(nowMs = performance.now()) {
       if (state.halfTimeTimer <= 0) {
         state.half = 2;
         state.clockSec = 300;
-        clockEl.textContent = '2H 05:00';
+        state.clockLabel = '2H 05:00';
         env.setTifoSwapped(true);
         syncGiantScoreboard();
         resetPlayPositions(false, 'white');
@@ -3178,19 +3180,19 @@ function animate(nowMs = performance.now()) {
       state.clockSec += dt;
       if (state.half === 1 && state.clockSec >= 300) {
         state.clockSec = 300;
-        clockEl.textContent = '1H 05:00';
+        state.clockLabel = '1H 05:00';
         syncGiantScoreboard();
         state.halfTimeTimer = 3.0;
         audio.playWhistle(true);
         if (referee) referee.refSignalTimer = 2.2;
-        showBanner('HALF TIME', `RED ${state.scoreRed} : ${state.scoreBlue} WHT`, 2.9);
+        showBanner('HALF TIME', `${getHomeTeamName()} ${state.scoreRed} : ${state.scoreBlue} ${getAwayTeamName()}`, 2.9);
       } else if (state.half === 2 && state.clockSec >= 600) {
         state.clockSec = 600;
-        clockEl.textContent = '2H 10:00';
+        state.clockLabel = '2H 10:00';
         syncGiantScoreboard();
         finishMatchFullTime();
       } else {
-        clockEl.textContent = formatClock(state.clockSec);
+        state.clockLabel = formatClock(state.clockSec);
         syncGiantScoreboard();
 
         if (state.userSetPiece) {

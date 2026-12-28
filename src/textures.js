@@ -1573,8 +1573,16 @@ export function createGiantScoreboardTexture() {
 
   let lastKey = '';
 
-  const draw = (scoreRed = 0, scoreBlue = 0, clockStr = '1H 00:00', homeHex = '#c81e1e', awayHex = '#f1f5f9') => {
-    const key = `${scoreRed}|${scoreBlue}|${clockStr}|${homeHex}|${awayHex}`;
+  const draw = (
+    scoreRed = 0,
+    scoreBlue = 0,
+    clockStr = '1H 00:00',
+    homeHex = '#c81e1e',
+    awayHex = '#f1f5f9',
+    homeName = 'MERAH',
+    awayName = 'PUTIH'
+  ) => {
+    const key = `${scoreRed}|${scoreBlue}|${clockStr}|${homeHex}|${awayHex}|${homeName}|${awayName}`;
     if (key === lastKey) return;
     lastKey = key;
 
@@ -1607,34 +1615,37 @@ export function createGiantScoreboardTexture() {
 
     // Home team badge + color swatch (left)
     ctx.fillStyle = homeHex;
-    ctx.fillRect(58, 124, 24, 114);
+    ctx.fillRect(46, 124, 24, 114);
     ctx.strokeStyle = 'rgba(255,255,255,0.45)';
     ctx.lineWidth = 3;
-    ctx.strokeRect(58, 124, 24, 114);
+    ctx.strokeRect(46, 124, 24, 114);
 
     ctx.fillStyle = '#e5e7eb';
-    ctx.font = '700 66px "Barlow Condensed", Arial, sans-serif';
+    const homeFontPx = homeName.length > 6 ? 48 : 62;
+    ctx.font = `700 ${homeFontPx}px "Barlow Condensed", Arial, sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText('RED', 102, 182);
+    ctx.fillText(homeName, 86, 182, 235);
 
     // Away team badge + color swatch (right)
     ctx.fillStyle = awayHex;
-    ctx.fillRect(W - 82, 124, 24, 114);
-    ctx.strokeRect(W - 82, 124, 24, 114);
+    ctx.fillRect(W - 70, 124, 24, 114);
+    ctx.strokeRect(W - 70, 124, 24, 114);
 
     ctx.fillStyle = '#e5e7eb';
+    const awayFontPx = awayName.length > 6 ? 48 : 62;
+    ctx.font = `700 ${awayFontPx}px "Barlow Condensed", Arial, sans-serif`;
     ctx.textAlign = 'right';
-    ctx.fillText('WHT', W - 102, 182);
+    ctx.fillText(awayName, W - 86, 182, 235);
 
     // Center LED score digits
     ctx.textAlign = 'center';
     ctx.fillStyle = '#ffffff';
     ctx.font = '700 132px "Barlow Condensed", Arial, sans-serif';
-    ctx.fillText(String(scoreRed), W * 0.37, 186);
+    ctx.fillText(String(scoreRed), W * 0.39, 186);
     ctx.fillStyle = '#9ca3af';
     ctx.fillText(':', W * 0.5, 178);
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(String(scoreBlue), W * 0.63, 186);
+    ctx.fillText(String(scoreBlue), W * 0.61, 186);
 
     // Match clock pill underneath
     ctx.fillStyle = 'rgba(240, 216, 34, 0.14)';
