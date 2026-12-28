@@ -914,12 +914,12 @@ function triggerShot(powerNorm) {
   const aim = getAimForward();
   const horiz = new THREE.Vector3(aim.x, 0, aim.z).normalize();
 
-  // 2x power thunderbolt shot speed & controlled arc so high-speed rockets stay on target
-  const speed = (17 + p * 18.5) * 2.0;
-  const loft = 1.8 + p * 3.8 + Math.max(0, aim.y) * 4.2;
+  // Authentic curled shot speed & arc from the left wing
+  const speed = 17 + p * 18.5;
+  const loft = 2.6 + p * 5.2 + Math.max(0, aim.y) * 4.5;
 
   ball.vel.copy(horiz).multiplyScalar(speed);
-  ball.vel.y = Math.min(8.8, loft);
+  ball.vel.y = Math.min(10.5, loft);
   // Subtle right-footed inside curl toward far corner when attacking from left wing
   ball.spin.set(0, player.pos.x < -3 ? -4.2 * p : 2.6 * p, 0);
   ball.shotCooldown = 0.36;
@@ -980,10 +980,10 @@ function triggerPass(powerNorm = 0.55, isLofted = false) {
     evaluatePassOffside('red', best.root.position.x, best.root.position.z);
   }
 
-  // Swipe up -> high arcing lobbed pass (clears defenders' heads cleanly); no swipe up -> 2x power flat driven ground pass
-  const passSpeed = isLofted ? 14.5 + p * 15.0 : (12.0 + p * 16.5) * 2.0;
+  // Swipe up -> high arcing lobbed pass (clears defenders' heads cleanly); no swipe up -> flat driven ground pass
+  const passSpeed = isLofted ? 14.5 + p * 15.0 : 12.0 + p * 16.5;
   ball.vel.copy(targetDir).multiplyScalar(passSpeed);
-  ball.vel.y = isLofted ? 8.6 + p * 5.8 : 0.18 + p * 0.36;
+  ball.vel.y = isLofted ? 8.6 + p * 5.8 : 0.22 + p * 0.48;
   ball.spin.set(0, isLofted ? (player.pos.x < 0 ? 1.8 : -1.8) : 0, 0);
   ball.shotCooldown = 0.38;
   ball.lastTouchTeam = 'red';
@@ -2324,7 +2324,7 @@ function updateRestart(dt) {
       const distGoal = Math.hypot(r.x, PITCH.halfL - r.z);
       if (team === 'white' && distGoal < 34) {
         const corner = (Math.random() > 0.5 ? 1 : -1) * (2.0 + Math.random() * 1.2);
-        aiKickBall(taker, corner, PITCH.halfL + 1.5, 24.5 + Math.random() * 5.5, 4.4 + Math.random() * 1.8, -corner * 1.4);
+        aiKickBall(taker, corner, PITCH.halfL + 1.5, (24.5 + Math.random() * 5.5) * 2.0, 2.6 + Math.random() * 1.2, -corner * 1.4);
       } else {
         const dirZ = team === 'red' ? -1 : 1;
         const target = mates.find((m) => m !== taker && m.role !== 'gk' && (team === 'red' ? m.root.position.z < r.z - 5 : m.root.position.z > r.z + 5));
@@ -2335,7 +2335,7 @@ function updateRestart(dt) {
     } else if (r.type === 'penalty' && taker) {
       // White Penalty Kick into left or right corner!
       const corner = (Math.random() > 0.5 ? 1 : -1) * (2.1 + Math.random() * 1.2);
-      aiKickBall(taker, corner, PITCH.halfL + 1.5, 25.5 + Math.random() * 5.5, 1.4 + Math.random() * 1.8, -corner * 0.6);
+      aiKickBall(taker, corner, PITCH.halfL + 1.5, (25.5 + Math.random() * 5.5) * 2.0, 0.9 + Math.random() * 1.2, -corner * 0.6);
     } else if (r.type === 'kickoff' && taker) {
       // Conceding team takes center kickoff cleanly back to a supporting midfielder
       const receiver = mates.find((m) => m.role === 'cam' || m.role === 'cm') || mates[0];
@@ -2400,8 +2400,9 @@ function aiPassTo(kicker, targetX, targetZ, forceLoft = null) {
     const spinY = (kicker.root.position.x < targetX ? 1 : -1) * Math.min(2.4, d * 0.06);
     aiKickBall(kicker, targetX, targetZ, speed, loft, spinY);
   } else {
-    const speed = THREE.MathUtils.clamp(9.2 + d * 0.45, 10.0, 29.0);
-    const loft = 0.25 + Math.min(0.48, d * 0.012);
+    // 2x power crisp flat ground pass for AI teammates & opponents
+    const speed = THREE.MathUtils.clamp(9.2 + d * 0.45, 10.0, 29.0) * 2.0;
+    const loft = 0.18 + Math.min(0.32, d * 0.008);
     aiKickBall(kicker, targetX, targetZ, speed, loft, 0);
   }
 }
@@ -2656,12 +2657,12 @@ function updateAI(dt) {
       const readyToPass = t.passHoldTimer <= 0 || ball.userCalledPass;
 
       if (readyToPass) {
-        // 1. Shoot on goal: high chance (~78%) of powerful hard strikes!
+        // 1. Shoot on goal: high chance (~78%) of 2x powerful hard strikes!
         if (!ball.userCalledPass && t.root.position.z < -30 && Math.abs(t.root.position.x) < 17) {
           const aimCorner = (Math.random() > 0.5 ? 1 : -1) * (1.5 + Math.random() * 1.7);
           const isHard = Math.random() < 0.78;
-          const sSpeed = isHard ? 24.5 + Math.random() * 10.0 : 15.0 + Math.random() * 6.5;
-          const sLoft = isHard ? 2.2 + Math.random() * 2.8 : 0.9 + Math.random() * 1.6;
+          const sSpeed = (isHard ? 24.5 + Math.random() * 10.0 : 15.0 + Math.random() * 6.5) * 2.0;
+          const sLoft = isHard ? 1.5 + Math.random() * 2.1 : 0.7 + Math.random() * 1.2;
           aiKickBall(t, aimCorner, -PITCH.halfL - 1.5, sSpeed, sLoft, aimCorner * -(0.7 + Math.random() * 1.0));
         } else {
           // 2. Distance-scaled pass (randomly flat or lofted) to user or teammates!
@@ -2980,13 +2981,13 @@ function updateAI(dt) {
       const inShootingZone = o.root.position.z > 28 && Math.abs(o.root.position.x) < 18.5;
       const inCrossingZone = o.root.position.z > 29 && Math.abs(o.root.position.x) >= 15.5;
 
-      // 1. Shoot on South Goal: high chance (~78%) of powerful hard strikes!
+      // 1. Shoot on South Goal: high chance (~78%) of 2x powerful hard strikes!
       if (inShootingZone && (o.passHoldTimer <= 0.12 || o.root.position.z > 35.5)) {
         const cornerSign = o.root.position.x > 0 ? -1 : 1;
         const aimCorner = (Math.random() < 0.7 ? cornerSign : -cornerSign) * (1.55 + Math.random() * 1.65);
         const isHard = Math.random() < 0.78;
-        const shotSpeed = isHard ? 24.5 + Math.random() * 10.0 : 15.0 + Math.random() * 6.5;
-        const shotLoft = isHard ? 2.2 + Math.random() * 2.8 : 0.9 + Math.random() * 1.6;
+        const shotSpeed = (isHard ? 24.5 + Math.random() * 10.0 : 15.0 + Math.random() * 6.5) * 2.0;
+        const shotLoft = isHard ? 1.5 + Math.random() * 2.1 : 0.7 + Math.random() * 1.2;
         aiKickBall(o, aimCorner, PITCH.halfL + 1.8, shotSpeed, shotLoft, aimCorner * -(0.7 + Math.random() * 1.0));
       } else if (inCrossingZone && o.passHoldTimer <= 0) {
         // 2. Distance-scaled cross (randomly flat or lofted) into Red's penalty box!
