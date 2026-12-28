@@ -1423,6 +1423,15 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
         abdR = lerp(abdR, 0.42, ready);
       }
 
+      // ---- Torso ----
+      let spineLean = 0.04
+        + (0.08 + 0.16 * s) * runW * m
+        + clamp(st.accel * 0.022, -0.08, 0.14)
+        - (backward ? 0.1 * m : 0)
+        + idleCrouch * 0.2 * (1 - m * 0.5);
+      let pelvisTwist = (0.14 * s * runW + 0.06 * (1 - runW)) * m * Math.sin(phiL);
+      let spineTwist = -1.6 * pelvisTwist;
+
       // Physical two-hand ball cradle (GK catch/hold & throw-in overhead hold)
       let elbowYawL = 0;
       let elbowYawR = 0;
@@ -1499,15 +1508,6 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
           abdL = 0.45;
         }
       }
-
-      // ---- Torso ----
-      let spineLean = 0.04
-        + (0.08 + 0.16 * s) * runW * m
-        + clamp(st.accel * 0.022, -0.08, 0.14)
-        - (backward ? 0.1 * m : 0)
-        + idleCrouch * 0.2 * (1 - m * 0.5);
-      let pelvisTwist = (0.14 * s * runW + 0.06 * (1 - runW)) * m * Math.sin(phiL);
-      let spineTwist = -1.6 * pelvisTwist;
 
       // ---- Kick override ----
       if (this.kickTimer > st.prevKick + 0.01) st.kickDur = Math.max(0.2, this.kickTimer);
