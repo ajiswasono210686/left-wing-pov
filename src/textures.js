@@ -600,6 +600,71 @@ export function createBuildingFacadeTexture(variant = 'school') {
 }
 
 /**
+ * Night-mode emissive window map aligned pixel-for-pixel with createBuildingFacadeTexture.
+ * Randomly lights ~45% of apartment & school windows in warm/cool tones while leaving the rest dark.
+ */
+export function createBuildingNightEmissiveTexture(variant = 'school') {
+  const W = 512;
+  const H = 512;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d');
+
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, W, H);
+
+  const rand = seededRand(variant === 'hdb' ? 409 : 211);
+  const warmPalette = ['#ffe29a', '#ffd275', '#fff2cc', '#d4ebff'];
+
+  if (variant === 'hdb') {
+    const floors = 8;
+    const cols = 4;
+    const fh = H / floors;
+    const cw = W / cols;
+
+    for (let f = 0; f < floors; f++) {
+      const y = f * fh;
+      for (let col = 0; col < cols; col++) {
+        const x = col * cw;
+        if (((f === 2 || f === 3 || f === 5) && col === 1) || ((f === 1 || f === 4) && col === 2)) {
+          continue;
+        }
+        if (rand() < 0.48) {
+          ctx.fillStyle = warmPalette[Math.floor(rand() * warmPalette.length)];
+          ctx.fillRect(x + 16, y + 14, cw - 32, fh - 24);
+          ctx.fillStyle = '#181a1e';
+          ctx.fillRect(x + cw / 2 - 2, y + 14, 4, fh - 24);
+        }
+      }
+    }
+  } else {
+    const floors = 4;
+    const fh = H / floors;
+    for (let f = 0; f < floors; f++) {
+      const y = f * fh;
+      if (f === floors - 1) {
+        ctx.fillStyle = '#806e44';
+        ctx.fillRect(W * 0.18, y + 24, W * 0.64, fh * 0.35);
+      } else {
+        for (let w = 0; w < 6; w++) {
+          if (rand() < 0.38) {
+            const wx = W * 0.17 + w * (W * 0.112);
+            ctx.fillStyle = warmPalette[Math.floor(rand() * warmPalette.length)];
+            ctx.fillRect(wx + 2, y + 28, W * 0.084, fh * 0.4);
+          }
+        }
+      }
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
  * Shared procedural breathable athletic fabric micro-weave bump map for jerseys & shorts.
  */
 let _fabricBumpCache = null;
@@ -1431,8 +1496,8 @@ export function createLedBoardTexture({
  * Generates a high-impact giant Tifo banner texture behind the goal fence.
  */
 export function createTifoBannerTexture({
-  title = 'PASANG IKLAN DI SINI',
-  subtitle = 'SLOT TIFO UTAMA TERSEDIA',
+  title = 'LEFT WING POV',
+  subtitle = '',
   bgColor = '#111927',
   accentColor = '#f0d822',
   textColor = '#ffffff',
@@ -1469,22 +1534,144 @@ export function createTifoBannerTexture({
 
   // Main giant Tifo headline
   ctx.fillStyle = textColor;
-  ctx.font = '700 104px "Barlow Condensed", Arial, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(title.toUpperCase(), W * 0.5, H * 0.43);
-
-  // Accent bar divider
-  ctx.fillStyle = accentColor;
-  ctx.fillRect(W * 0.34, H * 0.62, W * 0.32, 6);
-
-  // Subtitle
-  ctx.fillStyle = accentColor;
-  ctx.font = '700 36px "Barlow Condensed", Arial, sans-serif';
-  ctx.fillText(subtitle.toUpperCase(), W * 0.5, H * 0.76);
+  if (subtitle) {
+    ctx.font = '700 104px "Barlow Condensed", Arial, sans-serif';
+    ctx.fillText(title.toUpperCase(), W * 0.5, H * 0.43);
+    ctx.fillStyle = accentColor;
+    ctx.fillRect(W * 0.34, H * 0.62, W * 0.32, 6);
+    ctx.fillStyle = accentColor;
+    ctx.font = '700 36px "Barlow Condensed", Arial, sans-serif';
+    ctx.fillText(subtitle.toUpperCase(), W * 0.5, H * 0.76);
+  } else {
+    ctx.font = '700 132px "Barlow Condensed", Arial, sans-serif';
+    ctx.fillText(title.toUpperCase(), W * 0.5, H * 0.51);
+  }
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Giant Tifo-sized Stadium Scoreboard & Match Clock board ("LEFT WING POV").
+ * Redraws only when score, clock string, or kit color changes (~1x/sec max, zero FPS cost).
+ */
+export function createGiantScoreboardTexture() {
+  const W = 1024;
+  const H = 384;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d');
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+
+  let lastKey = '';
+
+  const draw = (scoreRed = 0, scoreBlue = 0, clockStr = '1H 00:00', homeHex = '#c81e1e', awayHex = '#f1f5f9') => {
+    const key = `${scoreRed}|${scoreBlue}|${clockStr}|${homeHex}|${awayHex}`;
+    if (key === lastKey) return;
+    lastKey = key;
+
+    // Dark LED stadium board backing
+    const bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#0f1622');
+    bg.addColorStop(1, '#080c12');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Top & bottom stadium accent rails
+    ctx.fillStyle = '#f0d822';
+    ctx.fillRect(0, 0, W, 14);
+    ctx.fillRect(0, H - 14, W, 14);
+
+    // Subtle LED scanline grid
+    ctx.fillStyle = 'rgba(255,255,255,0.025)';
+    for (let y = 18; y < H - 18; y += 8) {
+      ctx.fillRect(0, y, W, 2);
+    }
+
+    // Header bar: LEFT WING POV
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.fillRect(28, 24, W - 56, 66);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 48px "Barlow Condensed", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('LEFT WING POV', W * 0.5, 58);
+
+    // Home team badge + color swatch (left)
+    ctx.fillStyle = homeHex;
+    ctx.fillRect(58, 124, 24, 114);
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(58, 124, 24, 114);
+
+    ctx.fillStyle = '#e5e7eb';
+    ctx.font = '700 66px "Barlow Condensed", Arial, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('RED', 102, 182);
+
+    // Away team badge + color swatch (right)
+    ctx.fillStyle = awayHex;
+    ctx.fillRect(W - 82, 124, 24, 114);
+    ctx.strokeRect(W - 82, 124, 24, 114);
+
+    ctx.fillStyle = '#e5e7eb';
+    ctx.textAlign = 'right';
+    ctx.fillText('WHT', W - 102, 182);
+
+    // Center LED score digits
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 132px "Barlow Condensed", Arial, sans-serif';
+    ctx.fillText(String(scoreRed), W * 0.37, 186);
+    ctx.fillStyle = '#9ca3af';
+    ctx.fillText(':', W * 0.5, 178);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(String(scoreBlue), W * 0.63, 186);
+
+    // Match clock pill underneath
+    ctx.fillStyle = 'rgba(240, 216, 34, 0.14)';
+    ctx.fillRect(W * 0.33, 268, W * 0.34, 72);
+    ctx.strokeStyle = '#f0d822';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(W * 0.33, 268, W * 0.34, 72);
+
+    ctx.fillStyle = '#f0d822';
+    ctx.font = '700 54px "Barlow Condensed", Arial, sans-serif';
+    ctx.fillText(clockStr, W * 0.5, 305);
+
+    tex.needsUpdate = true;
+  };
+
+  draw();
+  return { tex, draw };
+}
+
+/**
+ * Soft additive radial glow sprite for night-mode stadium floodlights & board spotlights.
+ */
+export function createFloodlightGlowTexture() {
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(S / 2, S / 2, 2, S / 2, S / 2, S / 2);
+  g.addColorStop(0, 'rgba(255, 253, 240, 0.95)');
+  g.addColorStop(0.22, 'rgba(235, 244, 255, 0.55)');
+  g.addColorStop(0.55, 'rgba(180, 212, 255, 0.18)');
+  g.addColorStop(1, 'rgba(180, 212, 255, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, S, S);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }

@@ -20,6 +20,8 @@ const btnResume = document.getElementById('btn-resume');
 const btnOverlayReset = document.getElementById('btn-overlay-reset');
 const btnModeAuto = document.getElementById('btn-mode-auto');
 const btnModeLandscape = document.getElementById('btn-mode-landscape');
+const btnTimeDay = document.getElementById('btn-time-day');
+const btnTimeNight = document.getElementById('btn-time-night');
 const btnGfxSmooth = document.getElementById('btn-gfx-smooth');
 const btnGfxHigh = document.getElementById('btn-gfx-high');
 const statusMsg = document.getElementById('status-msg');
@@ -289,6 +291,7 @@ const state = {
   viewMode: 'auto', // 'auto' | 'landscape'
   isRotatedLandscape: false,
   gfxQuality: 'smooth', // 'smooth' | 'high'
+  timeOfDay: 'day', // 'day' | 'night'
   homeKitColor: 'red',
   homeKitPattern: 'solid',
   awayKitColor: 'white',
@@ -469,6 +472,18 @@ function applyTeamKit(teamKey, colorId, patternId) {
     if (swatchAwayEl) swatchAwayEl.style.background = cfg.hex;
   }
   syncKitPickerUI();
+  syncGiantScoreboard();
+}
+
+function syncGiantScoreboard() {
+  const clockStr = clockEl?.textContent || '1H 00:00';
+  env.updateScoreboard(
+    state.scoreRed,
+    state.scoreBlue,
+    clockStr,
+    getKitColor(state.homeKitColor).hex,
+    getKitColor(state.awayKitColor).hex
+  );
 }
 
 function initKitPickers() {
@@ -536,6 +551,7 @@ function resetPlayPositions(resetScore = false, kickoffTeam = 'red') {
     scoreBlueEl.textContent = '0';
     clockEl.textContent = '1H 00:00';
     env.setTifoSwapped(false);
+    syncGiantScoreboard();
     kickoffTeam = 'red';
   }
 
@@ -1048,8 +1064,9 @@ function applyGraphicsQuality(quality) {
   renderer.shadowMap.enabled = isHigh;
   renderer.shadowMap.needsUpdate = true;
   // Darker exposure & dimmer lights in Smooth mode so the pitch looks rich and never washed out
-  renderer.toneMappingExposure = isHigh ? 1.18 : 0.78;
-  scene.environmentIntensity = isHigh ? 0.42 : 0.14;
+  const isNight = state.timeOfDay === 'night';
+  renderer.toneMappingExposure = isNight ? (isHigh ? 1.15 : 0.98) : (isHigh ? 1.18 : 0.78);
+  scene.environmentIntensity = isNight ? (isHigh ? 0.24 : 0.12) : (isHigh ? 0.42 : 0.14);
   env.setGraphicsLighting(isHigh);
   if (btnGfxSmooth && btnGfxHigh) {
     btnGfxSmooth.classList.toggle('is-active', !isHigh);
@@ -1058,6 +1075,21 @@ function applyGraphicsQuality(quality) {
     btnGfxHigh.setAttribute('aria-pressed', String(isHigh));
   }
   resizeViewport();
+}
+
+function applyTimeOfDay(mode) {
+  const isNight = mode === 'night';
+  const isHigh = state.gfxQuality === 'high';
+  state.timeOfDay = isNight ? 'night' : 'day';
+  renderer.toneMappingExposure = isNight ? (isHigh ? 1.15 : 0.98) : (isHigh ? 1.18 : 0.78);
+  scene.environmentIntensity = isNight ? (isHigh ? 0.24 : 0.12) : (isHigh ? 0.42 : 0.14);
+  env.setTimeOfDay(isNight);
+  if (btnTimeDay && btnTimeNight) {
+    btnTimeDay.classList.toggle('is-active', !isNight);
+    btnTimeDay.setAttribute('aria-pressed', String(!isNight));
+    btnTimeNight.classList.toggle('is-active', isNight);
+    btnTimeNight.setAttribute('aria-pressed', String(isNight));
+  }
 }
 
 async function setViewMode(mode) {
@@ -1206,6 +1238,12 @@ if (btnModeAuto) {
 }
 if (btnModeLandscape) {
   btnModeLandscape.addEventListener('click', () => setViewMode('landscape'));
+}
+if (btnTimeDay) {
+  btnTimeDay.addEventListener('click', () => applyTimeOfDay('day'));
+}
+if (btnTimeNight) {
+  btnTimeNight.addEventListener('click', () => applyTimeOfDay('night'));
 }
 if (btnGfxSmooth) {
   btnGfxSmooth.addEventListener('click', () => applyGraphicsQuality('smooth'));
@@ -3131,6 +3169,7 @@ function animate(nowMs = performance.now()) {
         state.clockSec = 300;
         clockEl.textContent = '2H 05:00';
         env.setTifoSwapped(true);
+        syncGiantScoreboard();
         resetPlayPositions(false, 'white');
         audio.playWhistle(false);
         showBanner('SECOND HALF', 'Babak 2 dimulai (5 menit)', 1.8);
@@ -3140,6 +3179,7 @@ function animate(nowMs = performance.now()) {
       if (state.half === 1 && state.clockSec >= 300) {
         state.clockSec = 300;
         clockEl.textContent = '1H 05:00';
+        syncGiantScoreboard();
         state.halfTimeTimer = 3.0;
         audio.playWhistle(true);
         if (referee) referee.refSignalTimer = 2.2;
@@ -3147,9 +3187,11 @@ function animate(nowMs = performance.now()) {
       } else if (state.half === 2 && state.clockSec >= 600) {
         state.clockSec = 600;
         clockEl.textContent = '2H 10:00';
+        syncGiantScoreboard();
         finishMatchFullTime();
       } else {
         clockEl.textContent = formatClock(state.clockSec);
+        syncGiantScoreboard();
 
         if (state.userSetPiece) {
           // Freeze AI & ball while main player lines up Free Kick, Corner, or Penalty!

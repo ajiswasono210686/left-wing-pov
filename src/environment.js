@@ -5,9 +5,12 @@ import {
   createChainLinkTexture,
   createGoalNetTexture,
   createBuildingFacadeTexture,
+  createBuildingNightEmissiveTexture,
   createFoliageTexture,
   createLedBoardTexture,
   createTifoBannerTexture,
+  createGiantScoreboardTexture,
+  createFloodlightGlowTexture,
 } from './textures.js';
 
 export const PITCH = {
@@ -30,6 +33,7 @@ function createOvercastSky() {
     depthWrite: false,
     uniforms: {
       uTime: { value: 0 },
+      uNight: { value: 0 },
     },
     vertexShader: /* glsl */ `
       varying vec3 vWorldPos;
@@ -41,6 +45,7 @@ function createOvercastSky() {
     `,
     fragmentShader: /* glsl */ `
       uniform float uTime;
+      uniform float uNight;
       varying vec3 vWorldPos;
 
       float hash(vec2 p) {
@@ -73,26 +78,43 @@ function createOvercastSky() {
         vec3 dir = normalize(vWorldPos);
         float h = max(dir.y, 0.0);
 
-        // Soft overcast silver-blue sky matching Singapore daylight in video
-        vec3 horizon = vec3(0.84, 0.87, 0.90);
-        vec3 zenith = vec3(0.62, 0.70, 0.80);
-        vec3 sky = mix(horizon, zenith, pow(h, 0.65));
+        // Day: soft overcast silver-blue sky
+        vec3 dayHorizon = vec3(0.84, 0.87, 0.90);
+        vec3 dayZenith = vec3(0.62, 0.70, 0.80);
+        vec3 daySky = mix(dayHorizon, dayZenith, pow(h, 0.65));
+
+        // Night: deep stadium-lit midnight navy sky
+        vec3 nightHorizon = vec3(0.07, 0.11, 0.19);
+        vec3 nightZenith = vec3(0.02, 0.04, 0.09);
+        vec3 nightSky = mix(nightHorizon, nightZenith, pow(h, 0.55));
+
+        vec3 sky = mix(daySky, nightSky, uNight);
 
         if (dir.y > 0.02) {
           vec2 cloudUv = dir.xz / (dir.y + 0.18) * 1.15 + vec2(uTime * 0.008, uTime * 0.003);
           float c1 = fbm(cloudUv);
           float c2 = fbm(cloudUv * 2.2 - vec2(uTime * 0.005, 0.0));
           float clouds = smoothstep(0.36, 0.78, c1 * 0.72 + c2 * 0.28);
-          vec3 cloudBright = vec3(0.93, 0.94, 0.96);
-          vec3 cloudShade = vec3(0.71, 0.75, 0.81);
-          vec3 cloudCol = mix(cloudShade, cloudBright, smoothstep(0.3, 0.8, c2));
-          sky = mix(sky, cloudCol, clouds * 0.78 * smoothstep(0.02, 0.22, dir.y));
+          vec3 dayCloud = mix(vec3(0.71, 0.75, 0.81), vec3(0.93, 0.94, 0.96), smoothstep(0.3, 0.8, c2));
+          vec3 nightCloud = mix(vec3(0.05, 0.08, 0.14), vec3(0.11, 0.16, 0.24), smoothstep(0.3, 0.8, c2));
+          vec3 cloudCol = mix(dayCloud, nightCloud, uNight);
+          sky = mix(sky, cloudCol, clouds * mix(0.78, 0.48, uNight) * smoothstep(0.02, 0.22, dir.y));
+
+          // Crisp stars on clear patches of night sky
+          if (uNight > 0.1 && dir.y > 0.08) {
+            vec2 starCell = floor(dir.xz / (dir.y + 0.25) * 95.0);
+            float starRnd = hash(starCell);
+            if (starRnd > 0.992) {
+              float twinkle = 0.65 + 0.35 * sin(uTime * 2.5 + starRnd * 100.0);
+              sky += vec3(0.75, 0.84, 1.0) * twinkle * (1.0 - clouds * 0.8) * uNight * smoothstep(0.08, 0.25, dir.y);
+            }
+          }
         }
 
-        // Subtle diffused sun disc behind cloud deck
+        // Subtle diffused sun disc behind cloud deck (day only)
         vec3 sunDir = normalize(vec3(0.35, 0.62, -0.58));
         float sunGlow = pow(max(dot(dir, sunDir), 0.0), 12.0);
-        sky += vec3(0.11, 0.11, 0.10) * sunGlow;
+        sky += vec3(0.11, 0.11, 0.10) * sunGlow * (1.0 - uNight);
 
         gl_FragColor = vec4(sky, 1.0);
       }
@@ -342,10 +364,24 @@ function createSurroundings() {
 
   const schoolTex = createBuildingFacadeTexture('school');
   const hdbTex = createBuildingFacadeTexture('hdb');
+  const schoolNightTex = createBuildingNightEmissiveTexture('school');
+  const hdbNightTex = createBuildingNightEmissiveTexture('hdb');
   const foliageTex = createFoliageTexture();
 
-  const schoolMat = new THREE.MeshStandardMaterial({ map: schoolTex, roughness: 0.82 });
-  const hdbMat = new THREE.MeshStandardMaterial({ map: hdbTex, roughness: 0.84 });
+  const schoolMat = new THREE.MeshStandardMaterial({
+    map: schoolTex,
+    emissive: new THREE.Color(0xffffff),
+    emissiveMap: schoolNightTex,
+    emissiveIntensity: 0,
+    roughness: 0.82,
+  });
+  const hdbMat = new THREE.MeshStandardMaterial({
+    map: hdbTex,
+    emissive: new THREE.Color(0xffffff),
+    emissiveMap: hdbNightTex,
+    emissiveIntensity: 0,
+    roughness: 0.84,
+  });
   const wallWhite = new THREE.MeshStandardMaterial({ color: 0xe3e5e2, roughness: 0.86 });
   const bluePanel = new THREE.MeshStandardMaterial({ color: 0x4b93d6, roughness: 0.72 });
   const yellowPanel = new THREE.MeshStandardMaterial({ color: 0xe8c443, roughness: 0.72 });
@@ -463,7 +499,13 @@ function createSurroundings() {
     group.add(cloth);
   });
 
-  return group;
+  return {
+    group,
+    setNight(isNight) {
+      schoolMat.emissiveIntensity = isNight ? 1.65 : 0;
+      hdbMat.emissiveIntensity = isNight ? 1.85 : 0;
+    },
+  };
 }
 
 /**
@@ -477,16 +519,16 @@ function createSponsorBoardsAndTifos() {
 
   const defaultConfig = {
     tifoNorth: {
-      title: 'PASANG IKLAN DI SINI',
-      subtitle: 'SLOT TIFO UTAMA TERSEDIA',
+      title: 'LEFT WING POV',
+      subtitle: '',
       bgColor: '#111927',
       accentColor: '#f0d822',
       textColor: '#ffffff',
       imageUrl: '',
     },
     tifoSouth: {
-      title: 'PASANG IKLAN DI SINI',
-      subtitle: 'LEFT WING POV  •  SLOT SPONSOR',
+      title: 'LEFT WING POV',
+      subtitle: '',
       bgColor: '#9e1414',
       accentColor: '#f0d822',
       textColor: '#ffffff',
@@ -534,11 +576,57 @@ function createSponsorBoardsAndTifos() {
     group.add(screen);
   });
 
-  // --- 2. Static Giant Sponsor Tifo Banners Behind BOTH Goals (behind the perimeter fence, no wind wave) ---
+  // --- 2. Static Giant Tifo Banners Behind BOTH Goals + Giant Sideline Scoreboard + Spotlights ---
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x1e2529, roughness: 0.6, metalness: 0.5 });
+  const lampHousingMat = new THREE.MeshStandardMaterial({ color: 0x14181c, roughness: 0.5, metalness: 0.65 });
+  const boardLampLensMat = new THREE.MeshStandardMaterial({
+    color: 0xdce4ee,
+    emissive: new THREE.Color(0xfff4d4),
+    emissiveIntensity: 0.12,
+    roughness: 0.2,
+  });
+  const glowTex = createFloodlightGlowTexture();
+  const boardGlowSprites = [];
+
   const tifoW = 22.0;
   const tifoH = 7.0;
   const tifoCenterY = 6.2;
+
+  const addBoardSpotlights = (parentGroup, width, topY) => {
+    const lampXs = [-width * 0.36, -width * 0.12, width * 0.12, width * 0.36];
+    lampXs.forEach((lx) => {
+      // Cantilever arm extending forward over the top edge of the board
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 1.35), poleMat);
+      arm.position.set(lx, topY + 0.18, 0.62);
+      parentGroup.add(arm);
+
+      // Angled spotlight housing pointing down onto the board face
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.28, 0.44), lampHousingMat);
+      head.position.set(lx, topY + 0.08, 1.28);
+      head.rotation.x = 0.58;
+      parentGroup.add(head);
+
+      const lens = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.32), boardLampLensMat);
+      lens.position.set(lx, topY - 0.03, 1.35);
+      lens.rotation.x = Math.PI / 2 + 0.58;
+      parentGroup.add(lens);
+
+      const sprMat = new THREE.SpriteMaterial({
+        map: glowTex,
+        color: 0xfff3d1,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        opacity: 0.0,
+      });
+      const spr = new THREE.Sprite(sprMat);
+      spr.position.set(lx, topY - 0.05, 1.38);
+      spr.scale.set(2.4, 2.4, 1);
+      spr.visible = false;
+      parentGroup.add(spr);
+      boardGlowSprites.push(spr);
+    });
+  };
 
   const makeTifo = (zPos, rotY, tifoCfg) => {
     const tGroup = new THREE.Group();
@@ -556,9 +644,13 @@ function createSponsorBoardsAndTifos() {
     topBar.position.set(0, tifoCenterY + tifoH / 2 + 0.05, -0.08);
     tGroup.add(topBar);
 
+    const initMap = createTifoBannerTexture(tifoCfg);
     const geo = new THREE.PlaneGeometry(tifoW, tifoH);
     const mat = new THREE.MeshStandardMaterial({
-      map: createTifoBannerTexture(tifoCfg),
+      map: initMap,
+      emissive: new THREE.Color(0xffffff),
+      emissiveMap: initMap,
+      emissiveIntensity: 0.05,
       roughness: 0.82,
       metalness: 0.04,
       side: THREE.DoubleSide,
@@ -567,6 +659,8 @@ function createSponsorBoardsAndTifos() {
     banner.position.set(0, tifoCenterY, 0);
     tGroup.add(banner);
 
+    addBoardSpotlights(tGroup, tifoW, tifoCenterY + tifoH / 2);
+
     group.add(tGroup);
     return { banner, mat };
   };
@@ -574,13 +668,118 @@ function createSponsorBoardsAndTifos() {
   const tifoNorth = makeTifo(-(PITCH.halfL + 7.2), 0, defaultConfig.tifoNorth);
   const tifoSouth = makeTifo(PITCH.halfL + 7.2, Math.PI, defaultConfig.tifoSouth);
 
+  // --- 3. Giant Tifo-sized Scoreboard & Clock Board at Mid-Sideline (East side, facing pitch & Left Wing) ---
+  const scoreboardTexObj = createGiantScoreboardTexture();
+  const sbGroup = new THREE.Group();
+  sbGroup.position.set(PITCH.halfW + 7.2, 0, 0);
+  sbGroup.rotation.y = -Math.PI / 2;
+
+  const sbPoleH = tifoCenterY + tifoH / 2 + 0.35;
+  [-tifoW / 2 - 0.15, 0, tifoW / 2 + 0.15].forEach((px) => {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, sbPoleH, 8), poleMat);
+    pole.position.set(px, sbPoleH / 2, -0.22);
+    sbGroup.add(pole);
+  });
+  const sbBack = new THREE.Mesh(new THREE.BoxGeometry(tifoW + 0.4, tifoH + 0.4, 0.28), backFrameMat);
+  sbBack.position.set(0, tifoCenterY, -0.15);
+  sbGroup.add(sbBack);
+
+  const sbMat = new THREE.MeshStandardMaterial({
+    map: scoreboardTexObj.tex,
+    emissive: new THREE.Color(0xffffff),
+    emissiveMap: scoreboardTexObj.tex,
+    emissiveIntensity: 0.28,
+    roughness: 0.45,
+    metalness: 0.1,
+  });
+  const sbFace = new THREE.Mesh(new THREE.PlaneGeometry(tifoW, tifoH), sbMat);
+  sbFace.position.set(0, tifoCenterY, 0.01);
+  sbGroup.add(sbFace);
+
+  addBoardSpotlights(sbGroup, tifoW, tifoCenterY + tifoH / 2);
+  group.add(sbGroup);
+
+  // --- 4. Four Corner Stadium Floodlight Towers ---
+  const towerPoleMat = new THREE.MeshStandardMaterial({ color: 0x3b444d, roughness: 0.55, metalness: 0.6 });
+  const floodPanelMat = new THREE.MeshStandardMaterial({
+    color: 0xcfd7e0,
+    emissive: new THREE.Color(0xf6fbff),
+    emissiveIntensity: 0.08,
+    roughness: 0.2,
+  });
+  const towerGlowSprites = [];
+
+  const towerCoords = [
+    [-(PITCH.halfW + 6.5), -(PITCH.halfL + 6.5)],
+    [PITCH.halfW + 6.5, -(PITCH.halfL + 6.5)],
+    [-(PITCH.halfW + 6.5), PITCH.halfL + 6.5],
+    [PITCH.halfW + 6.5, PITCH.halfL + 6.5],
+  ];
+
+  towerCoords.forEach(([tx, tz]) => {
+    const tower = new THREE.Group();
+    tower.position.set(tx, 0, tz);
+    // Aim tower head inward toward center of the pitch
+    tower.rotation.y = Math.atan2(-tx, -tz);
+
+    const mastH = 22.0;
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.42, mastH, 10), towerPoleMat);
+    mast.position.y = mastH / 2;
+    tower.add(mast);
+
+    // Concrete footing pedestal
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 1.2, 8), towerPoleMat);
+    base.position.y = 0.6;
+    tower.add(base);
+
+    // Tilted floodlight rack at top of mast
+    const rack = new THREE.Group();
+    rack.position.set(0, mastH, 0.35);
+    rack.rotation.x = 0.36;
+
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(4.6, 2.2, 0.25), lampHousingMat);
+    rack.add(frame);
+
+    // 3x2 grid of stadium LED floodlight modules
+    for (let row = 0; row < 2; row++) {
+      for (let col = 0; col < 3; col++) {
+        const panel = new THREE.Mesh(new THREE.PlaneGeometry(1.22, 0.78), floodPanelMat);
+        panel.position.set((col - 1) * 1.42, (row - 0.5) * 0.96, 0.14);
+        rack.add(panel);
+      }
+    }
+    tower.add(rack);
+
+    // Soft additive halo sprite in front of the floodlight head (shown in Night Mode)
+    const sprMat = new THREE.SpriteMaterial({
+      map: glowTex,
+      color: 0xeef6ff,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      opacity: 0.0,
+    });
+    const spr = new THREE.Sprite(sprMat);
+    spr.position.set(0, mastH - 0.1, 0.85);
+    spr.scale.set(14, 14, 1);
+    spr.visible = false;
+    tower.add(spr);
+    towerGlowSprites.push(spr);
+
+    group.add(tower);
+  });
+
   let northTex = tifoNorth.mat.map;
   let southTex = tifoSouth.mat.map;
   let tifoSwapped = false;
 
   const syncTifoMaps = () => {
-    tifoNorth.mat.map = tifoSwapped ? southTex : northTex;
-    tifoSouth.mat.map = tifoSwapped ? northTex : southTex;
+    const nMap = tifoSwapped ? southTex : northTex;
+    const sMap = tifoSwapped ? northTex : southTex;
+    tifoNorth.mat.map = nMap;
+    tifoNorth.mat.emissiveMap = nMap;
+    tifoSouth.mat.map = sMap;
+    tifoSouth.mat.emissiveMap = sMap;
     tifoNorth.mat.needsUpdate = true;
     tifoSouth.mat.needsUpdate = true;
   };
@@ -621,6 +820,24 @@ function createSponsorBoardsAndTifos() {
     setTifoSwapped(swapped) {
       tifoSwapped = Boolean(swapped);
       syncTifoMaps();
+    },
+    updateScoreboard(scoreRed, scoreBlue, clockStr, homeHex, awayHex) {
+      scoreboardTexObj.draw(scoreRed, scoreBlue, clockStr, homeHex, awayHex);
+    },
+    setNight(isNight) {
+      tifoNorth.mat.emissiveIntensity = isNight ? 0.72 : 0.05;
+      tifoSouth.mat.emissiveIntensity = isNight ? 0.72 : 0.05;
+      sbMat.emissiveIntensity = isNight ? 1.05 : 0.28;
+      boardLampLensMat.emissiveIntensity = isNight ? 2.4 : 0.12;
+      floodPanelMat.emissiveIntensity = isNight ? 3.2 : 0.08;
+      boardGlowSprites.forEach((s) => {
+        s.visible = isNight;
+        s.material.opacity = isNight ? 0.65 : 0.0;
+      });
+      towerGlowSprites.forEach((s) => {
+        s.visible = isNight;
+        s.material.opacity = isNight ? 0.88 : 0.0;
+      });
     },
     update() {},
   };
@@ -698,19 +915,61 @@ export function buildEnvironment(scene) {
 
   // Surrounding Singapore school & HDB apartment blocks & trees
   const surroundings = createSurroundings();
-  scene.add(surroundings);
+  scene.add(surroundings.group);
+
+  let isHighGfx = false;
+  let isNightMode = false;
+
+  const applyLighting = () => {
+    sky.material.uniforms.uNight.value = isNightMode ? 1.0 : 0.0;
+    surroundings.setNight(isNightMode);
+    sponsors.setNight(isNightMode);
+
+    if (isNightMode) {
+      scene.fog.color.setHex(0x0a1222);
+      scene.fog.density = 0.0052;
+      // Stadium night floodlight rig: cool-white overhead beams so pitch & players stay crisp
+      hemi.color.setHex(0x526b96);
+      hemi.groundColor.setHex(0x1b2b18);
+      hemi.intensity = isHighGfx ? 1.05 : 0.82;
+
+      sun.color.setHex(0xe8f2ff);
+      sun.intensity = isHighGfx ? 1.75 : 1.32;
+
+      fill.color.setHex(0xd4e6ff);
+      fill.intensity = isHighGfx ? 0.95 : 0.68;
+    } else {
+      scene.fog.color.setHex(0xcdd6de);
+      scene.fog.density = 0.0042;
+      hemi.color.setHex(0xf6f9fc);
+      hemi.groundColor.setHex(0x718d42);
+      hemi.intensity = isHighGfx ? 1.75 : 1.1;
+
+      sun.color.setHex(0xfffdf6);
+      sun.intensity = isHighGfx ? 1.55 : 0.98;
+
+      fill.color.setHex(0xdce8f4);
+      fill.intensity = isHighGfx ? 0.85 : 0.42;
+    }
+  };
 
   return {
     sky,
     northGoal,
     southGoal,
     setGraphicsLighting(isHigh) {
-      hemi.intensity = isHigh ? 1.75 : 1.1;
-      sun.intensity = isHigh ? 1.55 : 0.98;
-      fill.intensity = isHigh ? 0.85 : 0.42;
+      isHighGfx = Boolean(isHigh);
+      applyLighting();
+    },
+    setTimeOfDay(isNight) {
+      isNightMode = Boolean(isNight);
+      applyLighting();
     },
     setTifoSwapped(swapped) {
       sponsors.setTifoSwapped(swapped);
+    },
+    updateScoreboard(scoreRed, scoreBlue, clockStr, homeHex, awayHex) {
+      sponsors.updateScoreboard(scoreRed, scoreBlue, clockStr, homeHex, awayHex);
     },
     update(dt, elapsed) {
       sky.material.uniforms.uTime.value = elapsed;
