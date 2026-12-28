@@ -2,9 +2,16 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Left Wing POV</title>
   <meta name="description" content="First-person 11v11 grass pitch football game from the left touchline." />
+  <meta name="theme-color" content="#0f1622" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Left Wing POV" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
   <meta property="og:title" content="Left Wing POV" />
   <meta property="og:description" content="First-person 11v11 grass pitch football game from the left touchline." />
   <meta property="og:type" content="website" />
@@ -111,6 +118,7 @@
             <div class="view-mode-group">
               <button type="button" id="btn-mode-auto" class="mode-btn is-active" aria-pressed="true">Auto</button>
               <button type="button" id="btn-mode-landscape" class="mode-btn" aria-pressed="false">Landscape</button>
+              <button type="button" id="btn-fullscreen" class="mode-btn" aria-pressed="false">Fullscreen</button>
             </div>
           </div>
 
@@ -150,6 +158,7 @@
           <button type="button" id="btn-start" class="btn-primary">Kick Off</button>
           <button type="button" id="btn-resume" class="btn-primary" hidden>Lanjutkan</button>
           <button type="button" id="btn-overlay-reset" class="btn-secondary" hidden>Reset Kickoff</button>
+          <button type="button" id="btn-install-app" class="btn-secondary" hidden>Install App</button>
         </div>
         <p id="status-msg" class="status-msg" role="alert" hidden></p>
       </div>

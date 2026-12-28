@@ -20,6 +20,8 @@ const btnResume = document.getElementById('btn-resume');
 const btnOverlayReset = document.getElementById('btn-overlay-reset');
 const btnModeAuto = document.getElementById('btn-mode-auto');
 const btnModeLandscape = document.getElementById('btn-mode-landscape');
+const btnFullscreen = document.getElementById('btn-fullscreen');
+const btnInstallApp = document.getElementById('btn-install-app');
 const btnTimeDay = document.getElementById('btn-time-day');
 const btnTimeNight = document.getElementById('btn-time-night');
 const btnGfxSmooth = document.getElementById('btn-gfx-smooth');
@@ -1246,6 +1248,86 @@ if (btnTimeDay) {
 }
 if (btnTimeNight) {
   btnTimeNight.addEventListener('click', () => applyTimeOfDay('night'));
+}
+
+// --- PWA Service Worker, Fullscreen Toggle & Install App Prompt ---
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}
+
+function isDocumentFullscreen() {
+  return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+}
+
+function syncFullscreenBtn() {
+  if (!btnFullscreen) return;
+  const fs = isDocumentFullscreen();
+  btnFullscreen.classList.toggle('is-active', fs);
+  btnFullscreen.setAttribute('aria-pressed', String(fs));
+}
+
+async function toggleFullscreen() {
+  const root = document.documentElement;
+  try {
+    if (!isDocumentFullscreen()) {
+      if (root.requestFullscreen) {
+        await root.requestFullscreen();
+      } else if (root.webkitRequestFullscreen) {
+        root.webkitRequestFullscreen();
+      }
+      if (screen.orientation?.lock && state.viewMode === 'landscape') {
+        await screen.orientation.lock('landscape').catch(() => {});
+      }
+    } else {
+      if (document.exitFullscreen) {
+        await document.exitFullscreen();
+      } else if (document.webkitExitFullscreen) {
+        document.webkitExitFullscreen();
+      }
+    }
+  } catch {
+    // Ignore browser gesture/fullscreen restrictions
+  }
+  syncFullscreenBtn();
+  resizeViewport();
+}
+
+if (btnFullscreen) {
+  btnFullscreen.addEventListener('click', toggleFullscreen);
+}
+document.addEventListener('fullscreenchange', () => {
+  syncFullscreenBtn();
+  resizeViewport();
+});
+document.addEventListener('webkitfullscreenchange', () => {
+  syncFullscreenBtn();
+  resizeViewport();
+});
+
+let deferredInstallPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  if (btnInstallApp) btnInstallApp.hidden = false;
+});
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  if (btnInstallApp) btnInstallApp.hidden = true;
+});
+if (btnInstallApp) {
+  btnInstallApp.addEventListener('click', async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    try {
+      await deferredInstallPrompt.userChoice;
+    } catch {
+      // ignore
+    }
+    deferredInstallPrompt = null;
+    btnInstallApp.hidden = true;
+  });
 }
 if (btnGfxSmooth) {
   btnGfxSmooth.addEventListener('click', () => applyGraphicsQuality('smooth'));
