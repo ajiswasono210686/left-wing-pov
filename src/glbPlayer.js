@@ -21,25 +21,67 @@ let _assetPromise = null;
 let _cachedAsset = null;
 
 /**
- * Generates a recolored CanvasTexture from the GLB's baked diffuse map.
+ * Reads the GLB's baked diffuse map into a verified Uint8ClampedArray once,
+ * preventing empty/black CanvasTextures if an ImageBitmap is detached or still decoding.
+ */
+async function extractBaseDiffusePixels(sourceTex) {
+  const img = sourceTex?.image;
+  if (!img) return null;
+
+  try {
+    if (typeof HTMLImageElement !== 'undefined' && img instanceof HTMLImageElement && !img.complete) {
+      if (typeof img.decode === 'function') {
+        await img.decode();
+      }
+    }
+  } catch {
+    // Continue and attempt canvas read
+  }
+
+  const w = img.width || img.naturalWidth || 0;
+  const h = img.height || img.naturalHeight || 0;
+  if (w <= 0 || h <= 0) return null;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+
+  try {
+    ctx.drawImage(img, 0, 0, w, h);
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const d = imgData.data;
+    // Verify texture actually contains non-black pixel data (guards against detached ImageBitmap)
+    let nonZero = 0;
+    for (let i = 0; i < d.length; i += 64) {
+      if (d[i] > 10 || d[i + 1] > 10 || d[i + 2] > 10) {
+        nonZero++;
+        if (nonZero > 40) break;
+      }
+    }
+    if (nonZero <= 40) return null;
+    return { width: w, height: h, data: new Uint8ClampedArray(d) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Generates a recolored CanvasTexture from the verified cached diffuse pixel buffer.
  * Only remaps vibrant red kit pixels (jersey + socks), leaving skin, hair, eyes, and boots intact.
  */
-function buildKitDiffuseTexture(sourceTex, kitVariant) {
-  if (kitVariant === 'red') return sourceTex;
+function buildKitDiffuseTexture(sourceTex, basePixels, kitVariant) {
+  if (kitVariant === 'red' || !basePixels) return sourceTex;
 
-  const img = sourceTex?.image;
-  if (!img) return sourceTex;
-
-  const w = img.width || img.naturalWidth || 1024;
-  const h = img.height || img.naturalHeight || 1024;
+  const { width: w, height: h, data: srcData } = basePixels;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d');
-  ctx.drawImage(img, 0, 0, w, h);
+  if (!ctx) return sourceTex;
 
-  const imgData = ctx.getImageData(0, 0, w, h);
-  const d = imgData.data;
+  const d = new Uint8ClampedArray(srcData);
 
   for (let i = 0; i < d.length; i += 4) {
     const r = d[i];
@@ -51,30 +93,24 @@ function buildKitDiffuseTexture(sourceTex, kitVariant) {
     const redRatio = r / (maxGB + 12);
 
     // Detect red jersey / sock fabric pixels cleanly without touching peach skin
-    // Skin has higher G relative to R (typically G > 0.62*R), while red fabric has R >> G, B
     if (r > 72 && redExcess > 36 && redRatio > 1.48) {
       const strength = clamp((redExcess - 36) / 48, 0, 1);
-      // Preserve cloth fold luminance (0.28..1.0)
       const shade = clamp((r * 0.72 + g * 0.2 + b * 0.08) / 215, 0.28, 1.08);
 
       let tr, tg, tb;
       if (kitVariant === 'white') {
-        // Crisp away match white with cool athletic shading
         tr = Math.min(252, shade * 238 + 10);
         tg = Math.min(254, shade * 242 + 11);
         tb = Math.min(255, shade * 248 + 12);
       } else if (kitVariant === 'gk_white') {
-        // Away goalkeeper: high-vis neon volt-lime
         tr = Math.min(255, shade * 188 + 14);
         tg = Math.min(255, shade * 224 + 12);
         tb = Math.min(255, shade * 38 + 8);
       } else if (kitVariant === 'ref') {
-        // Match Referee: classic bright referee yellow shirt
         tr = Math.min(255, shade * 238 + 14);
         tg = Math.min(255, shade * 204 + 10);
         tb = Math.min(255, shade * 22 + 6);
       } else {
-        // Home goalkeeper: electric emerald-teal
         tr = Math.min(255, shade * 24 + 8);
         tg = Math.min(255, shade * 176 + 16);
         tb = Math.min(255, shade * 162 + 16);
@@ -86,7 +122,7 @@ function buildKitDiffuseTexture(sourceTex, kitVariant) {
     }
   }
 
-  ctx.putImageData(imgData, 0, 0);
+  ctx.putImageData(new ImageData(d, w, h), 0, 0);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.flipY = sourceTex.flipY;
@@ -338,7 +374,7 @@ export function loadGlbPlayerAsset() {
   _assetPromise = new Promise((resolve, reject) => {
     loader.load(
       MODEL_URL,
-      (gltf) => {
+      async (gltf) => {
         let sourceMesh = null;
         gltf.scene.traverse((obj) => {
           if (!sourceMesh && obj.isMesh) sourceMesh = obj;
@@ -356,10 +392,11 @@ export function loadGlbPlayerAsset() {
         const baseMap = srcMat?.map || null;
         const normalMap = srcMat?.normalMap || null;
         const ormMap = srcMat?.roughnessMap || srcMat?.metalnessMap || null;
+        const basePixels = await extractBaseDiffusePixels(baseMap);
 
         const makeMat = (kitVariant) => {
           const mat = new THREE.MeshStandardMaterial({
-            map: buildKitDiffuseTexture(baseMap, kitVariant),
+            map: buildKitDiffuseTexture(baseMap, basePixels, kitVariant),
             normalMap,
             normalScale: new THREE.Vector2(0.85, 0.85),
             roughnessMap: ormMap,
