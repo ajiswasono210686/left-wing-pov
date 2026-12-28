@@ -2243,7 +2243,8 @@ function updateAI(dt) {
       }
       ball.carrier = t;
       ball.lastTouchTeam = 'red';
-      t.passHoldTimer = 0.65 + Math.random() * 0.55;
+      ball.aiTouchLock = 0.68; // Give new ball carrier clean space to dribble/pass (prevents ping-pong!)
+      t.passHoldTimer = 0.42 + Math.random() * 0.48;
       audio.playTouch();
     }
 
@@ -2537,17 +2538,18 @@ function updateAI(dt) {
             }
           }
         }
-        const awayDir = new THREE.Vector3(o.root.position.x - ball.pos.x, 0, o.root.position.z - ball.pos.z).normalize();
-        ball.vel.set(-awayDir.x * 5.2, 0.8, 5.2);
-        ball.carrier = null;
+        // Cleanly win possession and drive forward into space (instead of ping-ponging!)
+        ball.carrier = o;
         ball.lastTouchTeam = 'white';
-        ball.shotCooldown = 0.42;
-        ball.aiTouchLock = 0.32;
-        audio.playKick(0.5);
+        ball.shotCooldown = 0.45;
+        ball.aiTouchLock = 0.68;
+        o.passHoldTimer = 0.42 + Math.random() * 0.48;
+        audio.playKick(0.45);
       } else {
         ball.carrier = o;
         ball.lastTouchTeam = 'white';
-        o.passHoldTimer = 0.65 + Math.random() * 0.7;
+        ball.aiTouchLock = 0.68;
+        o.passHoldTimer = 0.45 + Math.random() * 0.5;
         audio.playTouch();
       }
     }
