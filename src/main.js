@@ -1859,38 +1859,34 @@ function startRestart(type, team, rawX, rawZ) {
 
     audio.playWhistle(false);
 
-    // Left corner for RED -> main player (Left Wing) takes the corner directly!
-    if (team === 'red' && rx < 0) {
-      player.pos.set(rx - 0.9, 0, rz - 0.5);
+    // For RED corners (either side): anyone can take it (50% main player, 50% a RED teammate)!
+    if (team === 'red' && Math.random() < 0.5) {
+      player.pos.set(rx + Math.sign(rx) * 0.9, 0, rz - 0.5);
       player.vel.set(0, 0, 0);
       player.yaw = Math.atan2(-(0 - rx), -(boxZ - rz));
       player.pitch = -0.08;
       ball.shotCooldown = 0.1;
       state.userSetPiece = { type: 'corner', x: rx, z: rz };
       state.restart = null;
-      showBanner('TENDANGAN SUDUT', 'Your corner kick from the left', 1.6);
+      showBanner('TENDANGAN SUDUT', 'Your corner kick', 1.6);
       return;
     }
 
-    // Right corner for RED -> position user in the box ready for a header while RW whips it in!
-    if (team === 'red' && rx > 0) {
-      player.pos.set(-3.5, 0, -43.0);
+    // Otherwise an AI teammate (any outfield player) takes the corner while main player awaits in the box!
+    if (team === 'red') {
+      player.pos.set(rx < 0 ? 3.5 : -3.5, 0, -43.0);
       player.vel.set(0, 0, 0);
       player.yaw = Math.atan2(-(rx - player.pos.x), -(rz - player.pos.z));
       player.pitch = -0.05;
     }
 
-    let bestD = Infinity;
-    teamArr.forEach((p) => {
-      if (p.role === 'gk') return;
-      const d = Math.hypot(p.root.position.x - rx, p.root.position.z - rz);
-      if (d < bestD) { bestD = d; taker = p; }
-    });
+    const eligible = teamArr.filter((p) => p.role !== 'gk');
+    taker = eligible[Math.floor(Math.random() * eligible.length)] || teamArr[0];
     if (taker) {
       taker.root.position.set(rx + Math.sign(rx) * 0.8, 0, rz + Math.sign(rz) * 0.8);
       taker.root.rotation.y = Math.atan2(-rx, -rz);
     }
-    showBanner('TENDANGAN SUDUT', team === 'red' ? 'Red corner kick' : 'White corner kick', 1.5);
+    showBanner('TENDANGAN SUDUT', team === 'red' ? `Red #${taker.number} corner kick` : `White #${taker.number} corner kick`, 1.5);
     state.restart = { type: 'corner', team, x: rx, z: rz, taker, timer: 1.35 };
     return;
   }
