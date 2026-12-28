@@ -1551,16 +1551,17 @@ function updatePovHandsOverlay(dt, speedNorm) {
 
   povHandLeft.style.transform = computeHandTransform(leftSwing, -1);
 
-  // Calling for the ball: raise right hand all the way up to the top of the screen, nearly vertical, 1 clean wave!
+  // Calling for the ball: raise right hand high to the top of the screen at ~70° vertical angle, 1 clean wave!
   if (state.handCallTimer > 0) {
     const dur = 0.85;
     const p = Math.max(0, Math.min(1, 1 - state.handCallTimer / dur));
     const lift = Math.sin(p * Math.PI);
     const singleWave = Math.sin(p * Math.PI * 2) * lift;
-    const ry = 58 * (1 - lift) - 52 * lift;
-    const rx = -11 * lift + singleWave * 3.4;
-    const rRot = -30 * lift + singleWave * 9;
-    const rScale = 1.0 + 0.2 * lift;
+    const ry = 58 * (1 - lift) - 54 * lift;
+    const rx = 4 * lift + singleWave * 3.0;
+    // Source hand sits ~51° from horizontal; +20° clockwise brings it to ~70° upright vertical!
+    const rRot = 20 * lift + singleWave * 8;
+    const rScale = 1.0 + 0.18 * lift;
     povHandRight.style.transform = `translate3d(${rx.toFixed(2)}vw, ${ry.toFixed(2)}vh, 0) rotate(${rRot.toFixed(2)}deg) scale(${rScale.toFixed(3)})`;
   } else {
     povHandRight.style.transform = computeHandTransform(rightSwing, 1);
