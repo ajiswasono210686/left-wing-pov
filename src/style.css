@@ -109,6 +109,17 @@ button:focus-visible {
   transform-origin: bottom right;
 }
 
+/* On tablet & wider screens, bring hands closer toward center (matching natural phone framing) */
+@media (min-width: 720px) {
+  .pov-hand-left {
+    left: calc(50% - clamp(200px, 31vw, 360px));
+  }
+
+  .pov-hand-right {
+    right: calc(50% - clamp(200px, 31vw, 360px));
+  }
+}
+
 /* Loading screen */
 .loading-screen {
   position: absolute;
@@ -656,6 +667,18 @@ kbd {
 .radial-shoot:active,
 .radial-shoot.is-pressed {
   background: #ef3838;
+}
+
+/* When opponent has the ball, the large corner SHOOT button transforms into TACKLE */
+.radial-shoot.mode-tackle {
+  background: rgba(217, 119, 6, 0.92);
+  border-color: rgba(255, 236, 179, 0.85);
+  font-size: 1.02rem;
+}
+
+.radial-shoot.mode-tackle:active,
+.radial-shoot.mode-tackle.is-pressed {
+  background: #f59e0b;
 }
 
 /* Smaller circles arranged in a clean arc around SHOOT */

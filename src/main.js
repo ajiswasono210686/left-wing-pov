@@ -156,16 +156,18 @@ const ball = {
   carrier: null, // null | 'player' | rig
   aiTouchLock: 0,
   userCalledPass: false,
+  pendingOffside: null, // null | { team, x, z }
 };
 
 function isBallHeldByGK() {
   return Boolean(ball.carrier && ball.carrier !== 'player' && ball.carrier.role === 'gk');
 }
 
-// --- Players (Authentic 11v11 composition facing north goal) ---
+// --- Players & Referee (Authentic 11v11 + 1 Referee) ---
 const teammates = [];
 const opponents = [];
 let awayGK = null;
+let referee = null;
 
 function spawnTeam() {
   // Authentic 11v11 kickoff layout: Red in south half (z >= 1.2), White in north half (z <= -9.8)
@@ -210,6 +212,11 @@ function spawnTeam() {
     opponents.push(rig);
     if (p.role === 'gk') awayGK = rig;
   });
+
+  // Match Referee in classic bright yellow shirt & black shorts
+  referee = createPlayerRig({ team: 'ref', number: 0, role: 'ref', x: 11.0, z: -3.5 });
+  referee.root.rotation.y = -Math.PI * 0.5;
+  scene.add(referee.root);
 }
 
 spawnTeam();
@@ -225,6 +232,8 @@ const player = {
   lastStepSign: 1,
   cutInCooldown: 0,
   cutInTimer: 0,
+  tackleTimer: 0,
+  tackleCooldown: 0,
   jumpY: 0,
   jumpVy: 0,
   headerCooldown: 0,
@@ -324,6 +333,8 @@ function resetPlayPositions(resetScore = false, kickoffTeam = 'red') {
   player.vel.set(0, 0, 0);
   player.stamina = 1.0;
   player.cutInTimer = 0;
+  player.tackleTimer = 0;
+  player.tackleCooldown = 0;
   player.jumpY = 0;
   player.jumpVy = 0;
   player.headerCooldown = 0;
@@ -339,10 +350,18 @@ function resetPlayPositions(resetScore = false, kickoffTeam = 'red') {
   ball.carrier = null;
   ball.aiTouchLock = 0;
   ball.userCalledPass = false;
+  ball.pendingOffside = null;
   state.restart = null;
   state.celebrationType = 0;
   state.celebrationTeam = null;
   state.handCallTimer = 0;
+
+  if (referee) {
+    referee.root.position.set(11.0, 0, -3.5);
+    referee.vx = 0;
+    referee.vz = 0;
+    referee.refSignalTimer = 0;
+  }
 
   teammates.forEach((t) => {
     // If White kicks off, Red striker backs outside center circle
@@ -393,8 +412,107 @@ function resetPlayPositions(resetScore = false, kickoffTeam = 'red') {
   cancelCharge();
 }
 
+function shouldShowTackleMode() {
+  if (isBallHeldByGK()) return false;
+  if (ball.carrier === 'player') return false;
+  if (ball.carrier && ball.carrier.team === 'white') return true;
+  return getBallDistance() > 2.35;
+}
+
+function updateShootTackleButton() {
+  if (!touchShootBtn) return;
+  const isTackle = shouldShowTackleMode();
+  if (isTackle) {
+    if (touchShootBtn.textContent !== 'TACKLE') touchShootBtn.textContent = 'TACKLE';
+    touchShootBtn.classList.add('mode-tackle');
+  } else {
+    if (touchShootBtn.textContent !== 'SHOOT') touchShootBtn.textContent = 'SHOOT';
+    touchShootBtn.classList.remove('mode-tackle');
+  }
+}
+
+function triggerTackle() {
+  if (player.tackleCooldown > 0 || state.goalFreezeTimer > 0 || state.restart) return;
+  player.tackleCooldown = 0.9;
+  player.tackleTimer = 0.36;
+  player.camShake = 0.1;
+  audio.playFootstep(true);
+  povLimbs.triggerKick();
+
+  if (isBallHeldByGK()) return;
+  const d = getBallDistance();
+  if (d < 2.75 && ball.pos.y < 1.35) {
+    const oppHadBall = ball.carrier && ball.carrier.team === 'white';
+    // Realistic foul chance (~15%) on mistimed slide tackle against an opposing ball carrier
+    if (oppHadBall && Math.random() < 0.15) {
+      triggerFoul('red', ball.pos.x, ball.pos.z);
+      return;
+    }
+    const aim = getAimForward();
+    const horiz = new THREE.Vector3(aim.x, 0, aim.z).normalize();
+    ball.vel.copy(horiz).multiplyScalar(7.5);
+    ball.vel.y = 0.9;
+    ball.carrier = null;
+    ball.lastTouchTeam = 'red';
+    ball.shotCooldown = 0.25;
+    ball.aiTouchLock = 0.42;
+    ball.pendingOffside = null;
+    audio.playKick(0.55);
+  }
+}
+
+function triggerFoul(offendingTeam, x, z) {
+  const awardedTeam = offendingTeam === 'red' ? 'white' : 'red';
+  if (referee) referee.refSignalTimer = 1.8;
+  audio.playWhistle(true);
+  showBanner('FOUL', awardedTeam === 'red' ? 'Red free kick' : 'White free kick', 1.5);
+  startRestart('freekick', awardedTeam, x, z);
+}
+
+/**
+ * Checks FIFA offside line when a forward pass is kicked into the opponent's half.
+ */
+function evaluatePassOffside(passerTeam, receiverX, receiverZ) {
+  ball.pendingOffside = null;
+  if (passerTeam === 'red') {
+    if (receiverZ >= -2 || receiverZ >= ball.pos.z - 1.2) return;
+    let lastDefZ = 0;
+    opponents.forEach((o) => {
+      if (o.role !== 'gk' && o.root.position.z < lastDefZ) lastDefZ = o.root.position.z;
+    });
+    if (receiverZ < lastDefZ - 0.9) {
+      ball.pendingOffside = { team: 'red', x: receiverX, z: receiverZ };
+    }
+  } else if (passerTeam === 'white') {
+    if (receiverZ <= 2 || receiverZ <= ball.pos.z + 1.2) return;
+    let lastDefZ = 0;
+    teammates.forEach((t) => {
+      if (t.role !== 'gk' && t.root.position.z > lastDefZ) lastDefZ = t.root.position.z;
+    });
+    if (receiverZ > lastDefZ + 0.9) {
+      ball.pendingOffside = { team: 'white', x: receiverX, z: receiverZ };
+    }
+  }
+}
+
+function triggerOffsideCall() {
+  if (!ball.pendingOffside) return false;
+  const off = ball.pendingOffside;
+  ball.pendingOffside = null;
+  const awardedTeam = off.team === 'red' ? 'white' : 'red';
+  if (referee) referee.refSignalTimer = 1.9;
+  audio.playWhistle(true);
+  showBanner('OFFSIDE', awardedTeam === 'red' ? 'White offside - Red free kick' : 'Red offside - White free kick', 1.7);
+  startRestart('freekick', awardedTeam, off.x, off.z);
+  return true;
+}
+
 function startCharge(action, isLofted = false) {
   if (state.mode !== 'playing') return;
+  if (action === 'shot' && shouldShowTackleMode()) {
+    triggerTackle();
+    return;
+  }
   if (action === 'pass' && getBallDistance() > 3.1) {
     // When away from the ball, Pass calls for the ball with 1 clean raised right-hand wave!
     ball.userCalledPass = true;
@@ -585,6 +703,10 @@ function triggerPass(powerNorm = 0.55, isLofted = false) {
         best.root.position.z + best.vz * (0.25 + p * 0.35) - ball.pos.z
       ).normalize()
     : horiz;
+
+  if (best) {
+    evaluatePassOffside('red', best.root.position.x, best.root.position.z);
+  }
 
   // Swipe up -> lobbed/lambung pass; no swipe up -> flat driven ground pass (mendatar)
   const passSpeed = isLofted ? 15.5 + p * 16.0 : 12.0 + p * 16.5;
@@ -1144,6 +1266,8 @@ function updatePlayer(dt) {
     tryConnectPlayerHeader();
   }
 
+  if (player.tackleCooldown > 0) player.tackleCooldown = Math.max(0, player.tackleCooldown - dt);
+
   const forwardVec = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   const rightVec = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
 
@@ -1151,13 +1275,16 @@ function updatePlayer(dt) {
     .addScaledVector(forwardVec, forwardInput)
     .addScaledVector(rightVec, rightInput);
 
-  if (player.cutInTimer > 0) {
+  if (player.tackleTimer > 0) {
+    player.tackleTimer = Math.max(0, player.tackleTimer - dt);
+    moveDir.copy(forwardVec);
+  } else if (player.cutInTimer > 0) {
     player.cutInTimer = Math.max(0, player.cutInTimer - dt);
     // Sharp diagonal cut-in burst toward the goal mouth
     moveDir.addScaledVector(rightVec, 1.35).normalize();
   }
 
-  const maxSpeed = player.cutInTimer > 0 ? 11.4 : sprinting ? 9.1 : 6.2;
+  const maxSpeed = player.tackleTimer > 0 ? 10.6 : player.cutInTimer > 0 ? 11.4 : sprinting ? 9.1 : 6.2;
   const targetVx = moveDir.x * maxSpeed;
   const targetVz = moveDir.z * maxSpeed;
 
@@ -1211,6 +1338,9 @@ function updatePlayer(dt) {
   if (!isBallHeldByGK() && ball.shotCooldown <= 0) {
     const d = getBallDistance();
     if (d < 1.95 && ball.pos.y < 1.15) {
+      if (ball.pendingOffside && ball.pendingOffside.team === 'red') {
+        if (triggerOffsideCall()) return;
+      }
       const lead = sprinting ? 1.65 : 1.25;
       const desiredX = player.pos.x + forwardVec.x * lead + player.vel.x * 0.09;
       const desiredZ = player.pos.z + forwardVec.z * lead + player.vel.z * 0.09;
@@ -1245,6 +1375,7 @@ function updatePlayer(dt) {
 
   povLimbs.update(dt, player.stepPhase, reducedMotion ? 0 : speedNorm, player.pos, player.yaw, player.jumpY);
   updatePovHandsOverlay(dt, speedNorm);
+  updateShootTackleButton();
 }
 
 function updatePovHandsOverlay(dt, speedNorm) {
@@ -1540,6 +1671,20 @@ function startRestart(type, team, rawX, rawZ) {
     ball.pos.set(rx, 1.95, rz);
     audio.playWhistle(false);
     showBanner('LEMPARAN KE DALAM', team === 'red' ? 'Red throw-in' : 'White throw-in', 1.4);
+  } else if (type === 'freekick') {
+    rx = THREE.MathUtils.clamp(rawX, -PITCH.halfW + 2, PITCH.halfW - 2);
+    rz = THREE.MathUtils.clamp(rawZ, -PITCH.halfL + 4, PITCH.halfL - 4);
+    let bestD = Infinity;
+    teamArr.forEach((p) => {
+      if (p.role === 'gk') return;
+      const d = Math.hypot(p.root.position.x - rx, p.root.position.z - rz);
+      if (d < bestD) { bestD = d; taker = p; }
+    });
+    ball.pos.set(rx, BALL_RADIUS, rz);
+    if (taker) {
+      taker.root.position.set(rx, 0, rz + (team === 'red' ? 1.2 : -1.2));
+      taker.root.rotation.y = team === 'red' ? Math.PI : 0;
+    }
   } else if (type === 'corner') {
     let bestD = Infinity;
     teamArr.forEach((p) => {
@@ -1615,6 +1760,13 @@ function updateRestart(dt) {
       const targetZ = team === 'red' ? -43.5 : 43.5;
       const targetX = (Math.random() - 0.5) * 8;
       aiKickBall(taker, targetX, targetZ, 24.5, 8.2, r.x < 0 ? 3.8 : -3.8);
+    } else if (r.type === 'freekick' && taker) {
+      // Crisp free kick pass or long ball upfield!
+      const dirZ = team === 'red' ? -1 : 1;
+      const target = mates.find((m) => m !== taker && m.role !== 'gk' && (team === 'red' ? m.root.position.z < r.z - 5 : m.root.position.z > r.z + 5));
+      const tx = target ? target.root.position.x : (Math.random() - 0.5) * 24;
+      const tz = target ? target.root.position.z : r.z + dirZ * 18;
+      aiPassTo(taker, tx, tz);
     } else if (r.type === 'kickoff' && taker) {
       // Conceding team takes center kickoff cleanly back to a supporting midfielder
       const receiver = mates.find((m) => m.role === 'cam' || m.role === 'cm') || mates[0];
@@ -1670,6 +1822,7 @@ function aiKickBall(kicker, targetX, targetZ, speed, loft = 1.2, spinY = 0) {
  * and flat (mendatar) vs lofted (lambung) trajectory is chosen randomly!
  */
 function aiPassTo(kicker, targetX, targetZ, forceLoft = null) {
+  evaluatePassOffside(kicker.team, targetX, targetZ);
   const d = Math.hypot(targetX - ball.pos.x, targetZ - ball.pos.z);
   const isLofted = forceLoft !== null ? forceLoft : (d > 7 && Math.random() < 0.45);
   if (isLofted) {
@@ -1867,6 +2020,18 @@ function updateAI(dt) {
       ball.pos.y < 1.15 &&
       state.goalFreezeTimer <= 0
     ) {
+      if (ball.pendingOffside && ball.pendingOffside.team === 'red') {
+        if (triggerOffsideCall()) return;
+      }
+      ball.pendingOffside = null;
+      // If a White opponent was carrying, Red defender executes a slide/lunge tackle!
+      if (ball.carrier && ball.carrier.team === 'white') {
+        t.tackleTimer = 0.42;
+        if (Math.random() < 0.14) {
+          triggerFoul('red', ball.pos.x, ball.pos.z);
+          return;
+        }
+      }
       ball.carrier = t;
       ball.lastTouchTeam = 'red';
       t.passHoldTimer = 0.65 + Math.random() * 0.55;
@@ -1896,11 +2061,12 @@ function updateAI(dt) {
       const readyToPass = t.passHoldTimer <= 0 || ball.userCalledPass;
 
       if (readyToPass) {
-        // 1. Shoot on goal with fully randomized shot power & arc!
+        // 1. Shoot on goal: high chance (~78%) of powerful hard strikes!
         if (!ball.userCalledPass && t.root.position.z < -30 && Math.abs(t.root.position.x) < 17) {
           const aimCorner = (Math.random() > 0.5 ? 1 : -1) * (1.5 + Math.random() * 1.7);
-          const sSpeed = 13.5 + Math.random() * 19.5; // Random soft placement to rocket blast
-          const sLoft = 0.8 + Math.random() * 4.2;
+          const isHard = Math.random() < 0.78;
+          const sSpeed = isHard ? 24.5 + Math.random() * 10.0 : 15.0 + Math.random() * 6.5;
+          const sLoft = isHard ? 2.2 + Math.random() * 2.8 : 0.9 + Math.random() * 1.6;
           aiKickBall(t, aimCorner, -PITCH.halfL - 1.5, sSpeed, sLoft, aimCorner * -(0.7 + Math.random() * 1.0));
         } else {
           // 2. Distance-scaled pass (randomly flat or lofted) to user or teammates!
@@ -2134,24 +2300,33 @@ function updateAI(dt) {
       return;
     }
 
-    // Opponent wins/controls loose ball or intercepts (never steal from a GK!)
+    // Opponent wins/controls loose ball or slide-tackles ball carrier (never steal from a GK!)
     if (
       !isBallHeldByGK() &&
       ball.aiTouchLock <= 0 &&
       ball.carrier !== o &&
-      distBall < 1.18 &&
+      distBall < 1.32 &&
       ball.pos.y < 1.15 &&
       state.goalFreezeTimer <= 0
     ) {
-      if (ball.carrier === 'player') {
-        // Clean tackle poke off player
-        const awayDir = new THREE.Vector3(o.root.position.x - player.pos.x, 0, o.root.position.z - player.pos.z).normalize();
-        ball.vel.set(awayDir.x * 5.2, 0.8, awayDir.z * 5.2 + 4.5);
+      if (ball.pendingOffside && ball.pendingOffside.team === 'white') {
+        if (triggerOffsideCall()) return;
+      }
+      ball.pendingOffside = null;
+      if (ball.carrier === 'player' || (ball.carrier && ball.carrier.team === 'red')) {
+        // Visible slide/lunge tackle with realistic chance of clean win or foul!
+        o.tackleTimer = 0.42;
+        if (Math.random() < 0.14) {
+          triggerFoul('white', ball.pos.x, ball.pos.z);
+          return;
+        }
+        const awayDir = new THREE.Vector3(o.root.position.x - ball.pos.x, 0, o.root.position.z - ball.pos.z).normalize();
+        ball.vel.set(-awayDir.x * 5.2, 0.8, 5.2);
         ball.carrier = null;
+        ball.lastTouchTeam = 'white';
         ball.shotCooldown = 0.42;
-        ball.aiTouchLock = 0.3;
-        o.kickTimer = 0.3;
-        audio.playTouch();
+        ball.aiTouchLock = 0.32;
+        audio.playKick(0.5);
       } else {
         ball.carrier = o;
         ball.lastTouchTeam = 'white';
@@ -2185,12 +2360,13 @@ function updateAI(dt) {
       const inShootingZone = o.root.position.z > 28 && Math.abs(o.root.position.x) < 18.5;
       const inCrossingZone = o.root.position.z > 29 && Math.abs(o.root.position.x) >= 15.5;
 
-      // 1. Shoot on South Goal with fully randomized shot power & arc!
+      // 1. Shoot on South Goal: high chance (~78%) of powerful hard strikes!
       if (inShootingZone && (o.passHoldTimer <= 0.12 || o.root.position.z > 35.5)) {
         const cornerSign = o.root.position.x > 0 ? -1 : 1;
         const aimCorner = (Math.random() < 0.7 ? cornerSign : -cornerSign) * (1.55 + Math.random() * 1.65);
-        const shotSpeed = 13.5 + Math.random() * 19.5; // Random soft placement to rocket blast
-        const shotLoft = 0.8 + Math.random() * 4.2;
+        const isHard = Math.random() < 0.78;
+        const shotSpeed = isHard ? 24.5 + Math.random() * 10.0 : 15.0 + Math.random() * 6.5;
+        const shotLoft = isHard ? 2.2 + Math.random() * 2.8 : 0.9 + Math.random() * 1.6;
         aiKickBall(o, aimCorner, PITCH.halfL + 1.8, shotSpeed, shotLoft, aimCorner * -(0.7 + Math.random() * 1.0));
       } else if (inCrossingZone && o.passHoldTimer <= 0) {
         // 2. Distance-scaled cross (randomly flat or lofted) into Red's penalty box!
@@ -2279,6 +2455,28 @@ function updateAI(dt) {
       : Math.atan2(ball.pos.x - o.root.position.x, ball.pos.z - o.root.position.z);
     o.updateAnimation(dt, speed, ball.pos);
   });
+
+  // --- REFEREE (Diagonal tactical tracking, stays clear of play, signals whistles) ---
+  if (referee) {
+    const refSide = ball.pos.x > 0 ? -11.5 : 11.5;
+    const rx = THREE.MathUtils.clamp(ball.pos.x + refSide, -PITCH.halfW + 3, PITCH.halfW - 3);
+    const rz = THREE.MathUtils.clamp(ball.pos.z + 4.5, -PITCH.halfL + 6, PITCH.halfL - 6);
+    const rdx = rx - referee.root.position.x;
+    const rdz = rz - referee.root.position.z;
+    const rd = Math.hypot(rdx, rdz);
+    const refMax = rd > 12 ? 6.2 : rd > 4 ? 3.8 : 1.6;
+    if (rd > 0.8) {
+      referee.vx = THREE.MathUtils.lerp(referee.vx, (rdx / rd) * Math.min(refMax, rd * 1.4), dt * 4.2);
+      referee.vz = THREE.MathUtils.lerp(referee.vz, (rdz / rd) * Math.min(refMax, rd * 1.4), dt * 4.2);
+    } else {
+      referee.vx *= 0.85;
+      referee.vz *= 0.85;
+    }
+    referee.root.position.x += referee.vx * dt;
+    referee.root.position.z += referee.vz * dt;
+    referee.root.rotation.y = Math.atan2(ball.pos.x - referee.root.position.x, ball.pos.z - referee.root.position.z);
+    referee.updateAnimation(dt, Math.hypot(referee.vx, referee.vz), ball.pos);
+  }
 
   // Soft player-to-player separation so characters never overlap or clip into each other
   const allActors = [...teammates, ...opponents];
@@ -2380,9 +2578,17 @@ function updateCamera(elapsed, dt) {
     headerNod = -Math.sin(snapT * Math.PI) * 0.16;
   }
 
-  camera.position.set(player.pos.x + bobX + shakeX, 1.62 + player.jumpY + celebY + bobY + shakeY, player.pos.z);
+  let tackleDip = 0;
+  let tackleBank = 0;
+  if (!reducedMotion && player.tackleTimer > 0) {
+    const tt = Math.sin((player.tackleTimer / 0.36) * Math.PI);
+    tackleDip = -0.44 * tt;
+    tackleBank = 0.14 * tt;
+  }
 
-  const euler = new THREE.Euler(player.pitch + headerNod, player.yaw, player.camBank + celebBank, 'YXZ');
+  camera.position.set(player.pos.x + bobX + shakeX, 1.62 + player.jumpY + celebY + tackleDip + bobY + shakeY, player.pos.z);
+
+  const euler = new THREE.Euler(player.pitch + headerNod, player.yaw, player.camBank + celebBank + tackleBank, 'YXZ');
   camera.quaternion.setFromEuler(euler);
 }
 
@@ -2441,6 +2647,7 @@ function animate(nowMs = performance.now()) {
     ballMesh.position.copy(ball.pos);
     ballShadow.position.set(ball.pos.x, 0.03, ball.pos.z);
     povLimbs.update(dt, 0, 0, player.pos, player.yaw, 0);
+    if (referee) referee.updateAnimation(dt, 0.2, ball.pos);
     teammates.forEach((t) => t.updateAnimation(dt, 0.25, ball.pos));
     opponents.forEach((o) => o.updateAnimation(dt, 0.25, ball.pos));
   }

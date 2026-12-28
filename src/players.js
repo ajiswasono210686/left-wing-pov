@@ -1444,6 +1444,23 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
         abdR = -0.1;
         elbowYawL = 0.28;
         elbowYawR = -0.28;
+      } else if (this.refSignalTimer > 0) {
+        // Referee raises right arm cleanly to signal offside or free kick!
+        this.refSignalTimer = Math.max(0, this.refSignalTimer - dt);
+        armR = 2.65;
+        abdR = 0.22;
+        elbowR = 0.18;
+      } else if (this.tackleTimer > 0) {
+        // Low athletic slide / lunge tackle pose!
+        this.tackleTimer = Math.max(0, this.tackleTimer - dt);
+        const tt = Math.sin((this.tackleTimer / 0.42) * Math.PI);
+        rPose = [1.28 * tt, 0.15, 0.35];
+        lPose = [0.35 * tt, 1.55 * tt, 0.3];
+        spineLean = lerp(spineLean, -0.42, tt);
+        armL = -0.35 * tt;
+        armR = 0.45 * tt;
+        abdL = 0.75 * tt;
+        abdR = 0.65 * tt;
       } else if (this.celebrationMode > 0) {
         // 4 distinct random goal celebrations for AI players!
         const pulse = Math.sin(st.time * 9.5);

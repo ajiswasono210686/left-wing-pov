@@ -68,6 +68,11 @@ function buildKitDiffuseTexture(sourceTex, kitVariant) {
         tr = Math.min(255, shade * 188 + 14);
         tg = Math.min(255, shade * 224 + 12);
         tb = Math.min(255, shade * 38 + 8);
+      } else if (kitVariant === 'ref') {
+        // Match Referee: classic bright referee yellow shirt
+        tr = Math.min(255, shade * 238 + 14);
+        tg = Math.min(255, shade * 204 + 10);
+        tb = Math.min(255, shade * 22 + 6);
       } else {
         // Home goalkeeper: electric emerald-teal
         tr = Math.min(255, shade * 24 + 8);
@@ -373,6 +378,7 @@ export function loadGlbPlayerAsset() {
           white: buildKitGeometryVariant(baseGeo, 0x2458b8), // royal blue away shorts
           gk_white: buildKitGeometryVariant(baseGeo, 0x1e242b), // charcoal GK shorts
           gk_red: buildKitGeometryVariant(baseGeo, 0x1e242b),
+          ref: buildKitGeometryVariant(baseGeo, 0x16181c), // classic black referee shorts
         };
 
         const materials = {
@@ -380,6 +386,7 @@ export function loadGlbPlayerAsset() {
           white: makeMat('white'),
           gk_white: makeMat('gk_white'),
           gk_red: makeMat('gk_red'),
+          ref: makeMat('ref'),
         };
 
         baseGeo.dispose();
@@ -407,7 +414,7 @@ export function getLoadedGlbPlayerAsset() {
  * returning the SkinnedMesh and the 13-bone hierarchy mapped to players.js animation handles.
  */
 export function createGlbSkinnedInstance(asset, { team, isGK }) {
-  const kitKey = isGK ? (team === 'red' ? 'gk_red' : 'gk_white') : team;
+  const kitKey = team === 'ref' ? 'ref' : (isGK ? (team === 'red' ? 'gk_red' : 'gk_white') : team);
   const geo = asset.geometries[kitKey] || asset.geometries.red;
   const mat = asset.materials[kitKey] || asset.materials.red;
 
