@@ -253,6 +253,8 @@ const state = {
   mode: 'start', // 'start' | 'playing' | 'paused'
   scoreRed: 0,
   scoreBlue: 0,
+  half: 1, // 1 = First Half (00:00 - 05:00), 2 = Second Half (05:00 - 10:00)
+  halfTimeTimer: 0,
   clockSec: 0,
   goproPure: false,
   chargeAction: null, // null | 'shot' | 'pass' | 'cross' | 'head'
@@ -307,18 +309,20 @@ function showBanner(title, sub, duration = 2.0) {
 function formatClock(sec) {
   const m = Math.floor(sec / 60);
   const s = Math.floor(sec % 60);
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  return `${state.half}H ${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
 function resetPlayPositions(resetScore = false, kickoffTeam = 'red') {
   if (resetScore) {
     state.scoreRed = 0;
     state.scoreBlue = 0;
+    state.half = 1;
+    state.halfTimeTimer = 0;
     state.clockSec = 0;
     state.nextKickoffTeam = 'red';
     scoreRedEl.textContent = '0';
     scoreBlueEl.textContent = '0';
-    clockEl.textContent = '00:00';
+    clockEl.textContent = '1H 00:00';
     kickoffTeam = 'red';
   }
 
@@ -745,10 +749,10 @@ function triggerPass(powerNorm = 0.55, isLofted = false) {
     evaluatePassOffside('red', best.root.position.x, best.root.position.z);
   }
 
-  // Swipe up -> lobbed/lambung pass; no swipe up -> flat driven ground pass (mendatar)
-  const passSpeed = isLofted ? 15.5 + p * 16.0 : 12.0 + p * 16.5;
+  // Swipe up -> high arcing lobbed pass (clears defenders' heads cleanly); no swipe up -> flat driven ground pass
+  const passSpeed = isLofted ? 14.5 + p * 15.0 : 12.0 + p * 16.5;
   ball.vel.copy(targetDir).multiplyScalar(passSpeed);
-  ball.vel.y = isLofted ? 5.6 + p * 4.8 : 0.22 + p * 0.48;
+  ball.vel.y = isLofted ? 8.6 + p * 5.8 : 0.22 + p * 0.48;
   ball.spin.set(0, isLofted ? (player.pos.x < 0 ? 1.8 : -1.8) : 0, 0);
   ball.shotCooldown = 0.38;
   ball.lastTouchTeam = 'red';
@@ -771,12 +775,12 @@ function triggerCross(powerNorm = 0.65, isLofted = false) {
   const dist = Math.max(8, to.length());
   to.normalize();
 
-  // Swipe up -> high arcing cross (lambung); no swipe up -> crisp low driven cross (mendatar)
+  // Swipe up -> high arcing cross (clears defenders' heads); no swipe up -> crisp low driven cross (mendatar)
   const speed = isLofted
-    ? THREE.MathUtils.clamp(14.0 + p * 16.5 + dist * 0.14, 15, 31)
+    ? THREE.MathUtils.clamp(13.5 + p * 15.5 + dist * 0.14, 14.5, 30)
     : THREE.MathUtils.clamp(15.5 + p * 16.5 + dist * 0.1, 16, 32);
   ball.vel.copy(to).multiplyScalar(speed);
-  ball.vel.y = isLofted ? 6.2 + p * 5.2 : 0.45 + p * 0.85;
+  ball.vel.y = isLofted ? 9.2 + p * 6.0 : 0.45 + p * 0.85;
   ball.spin.set(0, isLofted ? 3.2 + p * 3.4 : 2.2 + p * 2.0, 0);
   ball.shotCooldown = 0.4;
   ball.lastTouchTeam = 'red';
@@ -904,6 +908,26 @@ function startMatch() {
   requestCanvasPointerLock();
 }
 
+function finishMatchFullTime() {
+  state.mode = 'paused';
+  if (document.pointerLockElement === canvas) {
+    document.exitPointerLock();
+  }
+  audio.playWhistle(true);
+  if (referee) referee.refSignalTimer = 2.0;
+
+  const r = state.scoreRed;
+  const w = state.scoreBlue;
+  const resultText = r > w ? 'RED Menang!' : w > r ? 'WHT Menang!' : 'Pertandingan Seri!';
+  overlayTitle.textContent = `FULL TIME  ${r} : ${w}`;
+  overlayDesc.textContent = `${resultText} Pertandingan 2x5 menit selesai.`;
+  btnStart.hidden = true;
+  btnResume.hidden = true;
+  btnOverlayReset.textContent = 'Main Lagi';
+  btnOverlayReset.hidden = false;
+  overlay.hidden = false;
+}
+
 function pauseMatch() {
   if (state.mode !== 'playing') return;
   state.mode = 'paused';
@@ -914,6 +938,7 @@ function pauseMatch() {
   overlayDesc.textContent = 'Take a breather or adjust your view, then jump right back onto the wing.';
   btnStart.hidden = true;
   btnResume.hidden = false;
+  btnOverlayReset.textContent = 'Reset Kickoff';
   btnOverlayReset.hidden = false;
   overlay.hidden = false;
 }
@@ -2026,8 +2051,8 @@ function aiPassTo(kicker, targetX, targetZ, forceLoft = null) {
   const d = Math.hypot(targetX - ball.pos.x, targetZ - ball.pos.z);
   const isLofted = forceLoft !== null ? forceLoft : (d > 7 && Math.random() < 0.45);
   if (isLofted) {
-    const speed = THREE.MathUtils.clamp(10.5 + d * 0.42, 12.5, 31.5);
-    const loft = THREE.MathUtils.clamp(4.4 + d * 0.14, 5.0, 10.2);
+    const speed = THREE.MathUtils.clamp(10.5 + d * 0.40, 12.5, 30.5);
+    const loft = THREE.MathUtils.clamp(7.4 + d * 0.16, 7.8, 13.0);
     const spinY = (kicker.root.position.x < targetX ? 1 : -1) * Math.min(2.4, d * 0.06);
     aiKickBall(kicker, targetX, targetZ, speed, loft, spinY);
   } else {
@@ -2181,7 +2206,7 @@ function updateAI(dt) {
       ball.carrier === null &&
       distBall < 2.2 &&
       ball.pos.y >= 1.15 &&
-      ball.pos.y <= 2.75 &&
+      ball.pos.y <= 2.45 &&
       t.headerTimer <= 0 &&
       state.goalFreezeTimer <= 0
     ) {
@@ -2481,7 +2506,7 @@ function updateAI(dt) {
       ball.carrier === null &&
       distBall < 2.2 &&
       ball.pos.y >= 1.15 &&
-      ball.pos.y <= 2.75 &&
+      ball.pos.y <= 2.45 &&
       o.headerTimer <= 0 &&
       state.goalFreezeTimer <= 0
     ) {
@@ -2844,31 +2869,63 @@ function animate(nowMs = performance.now()) {
   env.update(dt, elapsed);
 
   if (state.mode === 'playing') {
-    state.clockSec += dt;
-    clockEl.textContent = formatClock(state.clockSec);
-
-    if (state.userSetPiece) {
-      // Freeze AI & ball while main player lines up Free Kick or Penalty!
-      ball.vel.set(0, 0, 0);
+    // Handle Half-Time transition (2 x 5 minutes real-time: 300s per half)
+    if (state.halfTimeTimer > 0) {
+      state.halfTimeTimer -= dt;
       ballMesh.position.copy(ball.pos);
       ballShadow.position.set(ball.pos.x, 0.03, ball.pos.z);
-      updatePlayer(dt);
+      povLimbs.update(dt, 0, 0, player.pos, player.yaw, 0);
       if (referee) referee.updateAnimation(dt, 0, ball.pos);
-      teammates.forEach((t) => t.updateAnimation(dt, 0, ball.pos));
-      opponents.forEach((o) => o.updateAnimation(dt, 0, ball.pos));
-    } else if (!updateRestart(dt)) {
-      updatePlayer(dt);
-      updateBall(dt);
-      updateAI(dt);
-    } else {
-      updatePlayer(dt);
-    }
-
-    if (state.goalFreezeTimer > 0) {
-      state.goalFreezeTimer -= dt;
-      if (state.goalFreezeTimer <= 0) {
-        resetPlayPositions(false, state.nextKickoffTeam);
+      teammates.forEach((t) => t.updateAnimation(dt, 0.2, ball.pos));
+      opponents.forEach((o) => o.updateAnimation(dt, 0.2, ball.pos));
+      if (state.halfTimeTimer <= 0) {
+        state.half = 2;
+        state.clockSec = 300;
+        clockEl.textContent = '2H 05:00';
+        resetPlayPositions(false, 'white');
         audio.playWhistle(false);
+        showBanner('SECOND HALF', 'Babak 2 dimulai (5 menit)', 1.8);
+      }
+    } else {
+      state.clockSec += dt;
+      if (state.half === 1 && state.clockSec >= 300) {
+        state.clockSec = 300;
+        clockEl.textContent = '1H 05:00';
+        state.halfTimeTimer = 3.0;
+        audio.playWhistle(true);
+        if (referee) referee.refSignalTimer = 2.2;
+        showBanner('HALF TIME', `RED ${state.scoreRed} : ${state.scoreBlue} WHT`, 2.9);
+      } else if (state.half === 2 && state.clockSec >= 600) {
+        state.clockSec = 600;
+        clockEl.textContent = '2H 10:00';
+        finishMatchFullTime();
+      } else {
+        clockEl.textContent = formatClock(state.clockSec);
+
+        if (state.userSetPiece) {
+          // Freeze AI & ball while main player lines up Free Kick, Corner, or Penalty!
+          ball.vel.set(0, 0, 0);
+          ballMesh.position.copy(ball.pos);
+          ballShadow.position.set(ball.pos.x, 0.03, ball.pos.z);
+          updatePlayer(dt);
+          if (referee) referee.updateAnimation(dt, 0, ball.pos);
+          teammates.forEach((t) => t.updateAnimation(dt, 0, ball.pos));
+          opponents.forEach((o) => o.updateAnimation(dt, 0, ball.pos));
+        } else if (!updateRestart(dt)) {
+          updatePlayer(dt);
+          updateBall(dt);
+          updateAI(dt);
+        } else {
+          updatePlayer(dt);
+        }
+
+        if (state.goalFreezeTimer > 0) {
+          state.goalFreezeTimer -= dt;
+          if (state.goalFreezeTimer <= 0) {
+            resetPlayPositions(false, state.nextKickoffTeam);
+            audio.playWhistle(false);
+          }
+        }
       }
     }
   } else {

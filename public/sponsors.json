@@ -1,32 +1,4 @@
 {
-  "ledSwitchSeconds": 10,
-  "ledScrollSpeed": 0.045,
-  "ledSlides": [
-    {
-      "text": "PASANG IKLAN DI SINI",
-      "subtext": "LEFT WING POV  •  SLOT SPONSOR TERSEDIA",
-      "bgColor": "#12181c",
-      "accentColor": "#f0d822",
-      "textColor": "#ffffff",
-      "imageUrl": ""
-    },
-    {
-      "text": "LEFT WING POV",
-      "subtext": "PASANG IKLAN DI SINI  •  11v11 MATCHDAY",
-      "bgColor": "#a81414",
-      "accentColor": "#ffffff",
-      "textColor": "#ffffff",
-      "imageUrl": ""
-    },
-    {
-      "text": "SLOT SPONSOR TERSEDIA",
-      "subtext": "PASANG IKLAN DI SINI  •  BRAND KAMU DI LAPANGAN",
-      "bgColor": "#0f2e22",
-      "accentColor": "#4ade80",
-      "textColor": "#f4f6f3",
-      "imageUrl": ""
-    }
-  ],
   "tifoNorth": {
     "title": "PASANG IKLAN DI SINI",
     "subtitle": "SLOT TIFO UTAMA TERSEDIA",
@@ -36,8 +8,8 @@
     "imageUrl": ""
   },
   "tifoSouth": {
-    "title": "LEFT WING POV",
-    "subtitle": "PASANG IKLAN DI SINI",
+    "title": "PASANG IKLAN DI SINI",
+    "subtitle": "LEFT WING POV  •  SLOT SPONSOR",
     "bgColor": "#9e1414",
     "accentColor": "#f0d822",
     "textColor": "#ffffff",

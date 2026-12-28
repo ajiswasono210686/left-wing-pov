@@ -1375,14 +1375,13 @@ export function createFoliageTexture() {
 }
 
 /**
- * Generates a crisp stadium LED perimeter ad board texture (repeating strip).
+ * Generates a clean static stadium perimeter board texture ("LEFT WING POV").
  */
 export function createLedBoardTexture({
-  text = 'PASANG IKLAN DI SINI',
-  subtext = 'LEFT WING POV • SLOT SPONSOR TERSEDIA',
-  bgColor = '#12181c',
-  accentColor = '#f0d822',
-  textColor = '#ffffff',
+  text = 'LEFT WING POV',
+  bgColor = '#141a1e',
+  accentColor = '#d92b2b',
+  textColor = '#f4f6f3',
 } = {}) {
   const W = 1024;
   const H = 128;
@@ -1391,39 +1390,33 @@ export function createLedBoardTexture({
   c.height = H;
   const ctx = c.getContext('2d');
 
-  // Base LED panel background
   ctx.fillStyle = bgColor;
   ctx.fillRect(0, 0, W, H);
 
-  // Top & bottom crisp LED trim lines
+  // Clean top & bottom trim stripes
   ctx.fillStyle = accentColor;
   ctx.fillRect(0, 0, W, 8);
   ctx.fillRect(0, H - 8, W, 8);
 
-  // Subtle diagonal sporty graphic block on the left edge of each repeat
+  // Subtle sporty diagonal accent
   ctx.fillStyle = accentColor;
   ctx.beginPath();
   ctx.moveTo(0, 8);
-  ctx.lineTo(44, 8);
-  ctx.lineTo(22, H - 8);
+  ctx.lineTo(38, 8);
+  ctx.lineTo(18, H - 8);
   ctx.lineTo(0, H - 8);
   ctx.closePath();
   ctx.fill();
 
-  // Main headline
+  // Single large readable centered title
   ctx.fillStyle = textColor;
-  ctx.font = '700 54px "Barlow Condensed", Arial, sans-serif';
+  ctx.font = '700 68px "Barlow Condensed", Arial, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text.toUpperCase(), W * 0.5, H * 0.42);
+  ctx.fillText(text.toUpperCase(), W * 0.5, H * 0.52);
 
-  // Subtext line
-  ctx.fillStyle = accentColor;
-  ctx.font = '600 22px Inter, Arial, sans-serif';
-  ctx.fillText(subtext.toUpperCase(), W * 0.5, H * 0.78);
-
-  // Subtle vertical LED panel seam dividers
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+  // Panel divider
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
   ctx.fillRect(W - 4, 0, 4, H);
 
   const tex = new THREE.CanvasTexture(c);
