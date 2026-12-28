@@ -442,12 +442,6 @@ function triggerTackle() {
   if (isBallHeldByGK()) return;
   const d = getBallDistance();
   if (d < 2.75 && ball.pos.y < 1.35) {
-    const oppHadBall = ball.carrier && ball.carrier.team === 'white';
-    // Realistic foul chance (~15%) on mistimed slide tackle against an opposing ball carrier
-    if (oppHadBall && Math.random() < 0.15) {
-      triggerFoul('red', ball.pos.x, ball.pos.z);
-      return;
-    }
     const aim = getAimForward();
     const horiz = new THREE.Vector3(aim.x, 0, aim.z).normalize();
     ball.vel.copy(horiz).multiplyScalar(7.5);
@@ -459,14 +453,6 @@ function triggerTackle() {
     ball.pendingOffside = null;
     audio.playKick(0.55);
   }
-}
-
-function triggerFoul(offendingTeam, x, z) {
-  const awardedTeam = offendingTeam === 'red' ? 'white' : 'red';
-  if (referee) referee.refSignalTimer = 1.8;
-  audio.playWhistle(true);
-  showBanner('FOUL', awardedTeam === 'red' ? 'Red free kick' : 'White free kick', 1.5);
-  startRestart('freekick', awardedTeam, x, z);
 }
 
 /**
@@ -2024,13 +2010,9 @@ function updateAI(dt) {
         if (triggerOffsideCall()) return;
       }
       ball.pendingOffside = null;
-      // If a White opponent was carrying, Red defender executes a slide/lunge tackle!
+      // If a White opponent was carrying, Red defender executes a clean slide/lunge tackle!
       if (ball.carrier && ball.carrier.team === 'white') {
         t.tackleTimer = 0.42;
-        if (Math.random() < 0.14) {
-          triggerFoul('red', ball.pos.x, ball.pos.z);
-          return;
-        }
       }
       ball.carrier = t;
       ball.lastTouchTeam = 'red';
@@ -2314,12 +2296,8 @@ function updateAI(dt) {
       }
       ball.pendingOffside = null;
       if (ball.carrier === 'player' || (ball.carrier && ball.carrier.team === 'red')) {
-        // Visible slide/lunge tackle with realistic chance of clean win or foul!
+        // Visible clean slide/lunge tackle!
         o.tackleTimer = 0.42;
-        if (Math.random() < 0.14) {
-          triggerFoul('white', ball.pos.x, ball.pos.z);
-          return;
-        }
         const awayDir = new THREE.Vector3(o.root.position.x - ball.pos.x, 0, o.root.position.z - ball.pos.z).normalize();
         ball.vel.set(-awayDir.x * 5.2, 0.8, 5.2);
         ball.carrier = null;
