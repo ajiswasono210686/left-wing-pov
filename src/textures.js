@@ -1373,3 +1373,125 @@ export function createFoliageTexture() {
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+/**
+ * Generates a crisp stadium LED perimeter ad board texture (repeating strip).
+ */
+export function createLedBoardTexture({
+  text = 'PASANG IKLAN DI SINI',
+  subtext = 'LEFT WING POV • SLOT SPONSOR TERSEDIA',
+  bgColor = '#12181c',
+  accentColor = '#f0d822',
+  textColor = '#ffffff',
+} = {}) {
+  const W = 1024;
+  const H = 128;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d');
+
+  // Base LED panel background
+  ctx.fillStyle = bgColor;
+  ctx.fillRect(0, 0, W, H);
+
+  // Top & bottom crisp LED trim lines
+  ctx.fillStyle = accentColor;
+  ctx.fillRect(0, 0, W, 8);
+  ctx.fillRect(0, H - 8, W, 8);
+
+  // Subtle diagonal sporty graphic block on the left edge of each repeat
+  ctx.fillStyle = accentColor;
+  ctx.beginPath();
+  ctx.moveTo(0, 8);
+  ctx.lineTo(44, 8);
+  ctx.lineTo(22, H - 8);
+  ctx.lineTo(0, H - 8);
+  ctx.closePath();
+  ctx.fill();
+
+  // Main headline
+  ctx.fillStyle = textColor;
+  ctx.font = '700 54px "Barlow Condensed", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text.toUpperCase(), W * 0.5, H * 0.42);
+
+  // Subtext line
+  ctx.fillStyle = accentColor;
+  ctx.font = '600 22px Inter, Arial, sans-serif';
+  ctx.fillText(subtext.toUpperCase(), W * 0.5, H * 0.78);
+
+  // Subtle vertical LED panel seam dividers
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+  ctx.fillRect(W - 4, 0, 4, H);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Generates a high-impact giant Tifo banner texture behind the goal fence.
+ */
+export function createTifoBannerTexture({
+  title = 'PASANG IKLAN DI SINI',
+  subtitle = 'SLOT TIFO UTAMA TERSEDIA',
+  bgColor = '#111927',
+  accentColor = '#f0d822',
+  textColor = '#ffffff',
+} = {}) {
+  const W = 1024;
+  const H = 384;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d');
+
+  // Fabric base gradient
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, bgColor);
+  grad.addColorStop(1, '#0b0f14');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Bold stadium banner stripes top & bottom
+  ctx.fillStyle = accentColor;
+  ctx.fillRect(0, 0, W, 18);
+  ctx.fillRect(0, H - 18, W, 18);
+
+  // Subtle inner border frame
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(24, 34, W - 48, H - 68);
+
+  // Subtle woven fabric vertical creases
+  for (let i = 0; i < 24; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.04)';
+    ctx.fillRect(i * (W / 24), 18, W / 48, H - 36);
+  }
+
+  // Main giant Tifo headline
+  ctx.fillStyle = textColor;
+  ctx.font = '700 104px "Barlow Condensed", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(title.toUpperCase(), W * 0.5, H * 0.43);
+
+  // Accent bar divider
+  ctx.fillStyle = accentColor;
+  ctx.fillRect(W * 0.34, H * 0.62, W * 0.32, 6);
+
+  // Subtitle
+  ctx.fillStyle = accentColor;
+  ctx.font = '700 36px "Barlow Condensed", Arial, sans-serif';
+  ctx.fillText(subtitle.toUpperCase(), W * 0.5, H * 0.76);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}

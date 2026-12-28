@@ -6,6 +6,8 @@ import {
   createGoalNetTexture,
   createBuildingFacadeTexture,
   createFoliageTexture,
+  createLedBoardTexture,
+  createTifoBannerTexture,
 } from './textures.js';
 
 export const PITCH = {
@@ -465,6 +467,253 @@ function createSurroundings() {
 }
 
 /**
+ * Perimeter LED advertising boards surrounding all 4 sides of the pitch (between field lines & chain-link fence)
+ * + Giant wind-rippling Tifo banners behind BOTH goals (behind the perimeter fence).
+ * Automatically loads `/sponsors.json` so sponsor text/images can be updated anytime without touching 3D code.
+ */
+function createSponsorBoardsAndTifos() {
+  const group = new THREE.Group();
+  const texLoader = new THREE.TextureLoader();
+
+  const defaultConfig = {
+    ledSwitchSeconds: 10,
+    ledScrollSpeed: 0.045,
+    ledSlides: [
+      {
+        text: 'PASANG IKLAN DI SINI',
+        subtext: 'LEFT WING POV  •  SLOT SPONSOR TERSEDIA',
+        bgColor: '#12181c',
+        accentColor: '#f0d822',
+        textColor: '#ffffff',
+        imageUrl: '',
+      },
+      {
+        text: 'LEFT WING POV',
+        subtext: 'PASANG IKLAN DI SINI  •  11v11 MATCHDAY',
+        bgColor: '#a81414',
+        accentColor: '#ffffff',
+        textColor: '#ffffff',
+        imageUrl: '',
+      },
+      {
+        text: 'SLOT SPONSOR TERSEDIA',
+        subtext: 'PASANG IKLAN DI SINI  •  BRAND KAMU DI LAPANGAN',
+        bgColor: '#0f2e22',
+        accentColor: '#4ade80',
+        textColor: '#f4f6f3',
+        imageUrl: '',
+      },
+    ],
+    tifoNorth: {
+      title: 'PASANG IKLAN DI SINI',
+      subtitle: 'SLOT TIFO UTAMA TERSEDIA',
+      bgColor: '#111927',
+      accentColor: '#f0d822',
+      textColor: '#ffffff',
+      imageUrl: '',
+    },
+    tifoSouth: {
+      title: 'LEFT WING POV',
+      subtitle: 'PASANG IKLAN DI SINI',
+      bgColor: '#9e1414',
+      accentColor: '#f0d822',
+      textColor: '#ffffff',
+      imageUrl: '',
+    },
+  };
+
+  // --- 1. Perimeter LED Boards (placed cleanly between field lines and outer chain-link fence) ---
+  const bx = PITCH.halfW + 2.65; // Fence is at halfW + 4.8
+  const bz = PITCH.halfL + 2.85; // Fence is at halfL + 5.2
+  const boardH = 0.96;
+  const boardThick = 0.16;
+
+  const backFrameMat = new THREE.MeshStandardMaterial({
+    color: 0x161a1d,
+    roughness: 0.72,
+    metalness: 0.35,
+  });
+
+  // 4 runs: North, South, West, East (each gets its own cloned texture repeat matching its length)
+  const boardRuns = [
+    { len: bx * 2 - 0.8, x: 0, z: -bz, rotY: 0, repeatX: 7 },
+    { len: bx * 2 - 0.8, x: 0, z: bz, rotY: Math.PI, repeatX: 7 },
+    { len: bz * 2 - 0.8, x: -bx, z: 0, rotY: Math.PI / 2, repeatX: 11 },
+    { len: bz * 2 - 0.8, x: bx, z: 0, rotY: -Math.PI / 2, repeatX: 11 },
+  ];
+
+  const ledMaterials = [];
+  let slideTextures = [];
+  let currentSlide = 0;
+  let slideTimer = 0;
+  let switchSeconds = defaultConfig.ledSwitchSeconds;
+  let scrollSpeed = defaultConfig.ledScrollSpeed;
+
+  const buildSlideTextures = (slides) =>
+    slides.map((s) => {
+      if (s.imageUrl) {
+        const imgTex = texLoader.load(s.imageUrl);
+        imgTex.colorSpace = THREE.SRGBColorSpace;
+        imgTex.wrapS = THREE.RepeatWrapping;
+        imgTex.wrapT = THREE.ClampToEdgeWrapping;
+        return imgTex;
+      }
+      return createLedBoardTexture(s);
+    });
+
+  slideTextures = buildSlideTextures(defaultConfig.ledSlides);
+
+  boardRuns.forEach((run) => {
+    // Sturdy dark frame housing
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(run.len, boardH, boardThick), backFrameMat);
+    frame.position.set(run.x, boardH / 2, run.z);
+    frame.rotation.y = run.rotY;
+    group.add(frame);
+
+    // Front inward-facing LED display panel (MeshBasicMaterial = super fast, crisp & legible!)
+    const tex = slideTextures[0].clone();
+    tex.needsUpdate = true;
+    tex.repeat.set(run.repeatX, 1);
+    const ledMat = new THREE.MeshBasicMaterial({ map: tex });
+    ledMaterials.push({ mat: ledMat, repeatX: run.repeatX });
+
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(run.len, boardH * 0.94), ledMat);
+    const nx = Math.sin(run.rotY);
+    const nz = Math.cos(run.rotY);
+    screen.position.set(run.x + nx * (boardThick * 0.5 + 0.015), boardH / 2, run.z + nz * (boardThick * 0.5 + 0.015));
+    screen.rotation.y = run.rotY;
+    group.add(screen);
+  });
+
+  // --- 2. Giant Wind-Rippling Tifo Banners Behind BOTH Goals (behind the perimeter fence) ---
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x1e2529, roughness: 0.6, metalness: 0.5 });
+  const tifoW = 22.0;
+  const tifoH = 7.0;
+  const tifoCenterY = 6.2; // Bottom at ~2.7m, top at ~9.7m -> towers cleanly behind goal & fence!
+
+  const makeTifo = (zPos, rotY, tifoCfg) => {
+    const tGroup = new THREE.Group();
+    tGroup.position.set(0, 0, zPos);
+    tGroup.rotation.y = rotY;
+
+    // Steel support poles & top crossbar truss
+    const poleH = tifoCenterY + tifoH / 2 + 0.3;
+    [-tifoW / 2 - 0.15, 0, tifoW / 2 + 0.15].forEach((px) => {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, poleH, 8), poleMat);
+      pole.position.set(px, poleH / 2, -0.18);
+      tGroup.add(pole);
+    });
+    const topBar = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, tifoW + 0.6, 8), poleMat);
+    topBar.rotation.z = Math.PI / 2;
+    topBar.position.set(0, tifoCenterY + tifoH / 2 + 0.05, -0.08);
+    tGroup.add(topBar);
+
+    // Lightweight 10x4 cloth mesh (only 55 vertices -> virtually zero CPU/GPU cost for wind billow!)
+    const geo = new THREE.PlaneGeometry(tifoW, tifoH, 10, 4);
+    const basePos = new Float32Array(geo.attributes.position.array);
+    const mat = new THREE.MeshStandardMaterial({
+      map: createTifoBannerTexture(tifoCfg),
+      roughness: 0.82,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+    });
+    const cloth = new THREE.Mesh(geo, mat);
+    cloth.position.set(0, tifoCenterY, 0);
+    tGroup.add(cloth);
+
+    group.add(tGroup);
+    return { cloth, geo, basePos, mat };
+  };
+
+  const tifoNorth = makeTifo(-(PITCH.halfL + 7.2), 0, defaultConfig.tifoNorth);
+  const tifoSouth = makeTifo(PITCH.halfL + 7.2, Math.PI, defaultConfig.tifoSouth);
+
+  const applySlide = (idx) => {
+    if (!slideTextures.length) return;
+    const baseTex = slideTextures[idx % slideTextures.length];
+    ledMaterials.forEach(({ mat, repeatX }) => {
+      const prevOffset = mat.map ? mat.map.offset.x : 0;
+      const nextTex = baseTex.clone();
+      nextTex.needsUpdate = true;
+      nextTex.repeat.set(repeatX, 1);
+      nextTex.offset.x = prevOffset;
+      mat.map?.dispose?.();
+      mat.map = nextTex;
+      mat.needsUpdate = true;
+    });
+  };
+
+  const applyTifoCfg = (tifoObj, cfg) => {
+    if (!cfg) return;
+    if (cfg.imageUrl) {
+      texLoader.load(cfg.imageUrl, (imgTex) => {
+        imgTex.colorSpace = THREE.SRGBColorSpace;
+        tifoObj.mat.map?.dispose?.();
+        tifoObj.mat.map = imgTex;
+        tifoObj.mat.needsUpdate = true;
+      });
+    } else {
+      tifoObj.mat.map?.dispose?.();
+      tifoObj.mat.map = createTifoBannerTexture(cfg);
+      tifoObj.mat.needsUpdate = true;
+    }
+  };
+
+  // Load external `/sponsors.json` so sponsor banners can be updated without code changes
+  fetch('/sponsors.json')
+    .then((r) => (r.ok ? r.json() : null))
+    .then((cfg) => {
+      if (!cfg) return;
+      if (typeof cfg.ledSwitchSeconds === 'number') switchSeconds = Math.max(3, cfg.ledSwitchSeconds);
+      if (typeof cfg.ledScrollSpeed === 'number') scrollSpeed = cfg.ledScrollSpeed;
+      if (Array.isArray(cfg.ledSlides) && cfg.ledSlides.length > 0) {
+        slideTextures = buildSlideTextures(cfg.ledSlides);
+        currentSlide = 0;
+        applySlide(0);
+      }
+      if (cfg.tifoNorth) applyTifoCfg(tifoNorth, cfg.tifoNorth);
+      if (cfg.tifoSouth) applyTifoCfg(tifoSouth, cfg.tifoSouth);
+    })
+    .catch(() => {
+      // Fallback to built-in default sponsors cleanly
+    });
+
+  return {
+    group,
+    update(dt, elapsed) {
+      // Smooth ultra-lightweight UV scroll & periodic LED slide swap
+      ledMaterials.forEach(({ mat }) => {
+        if (mat.map) mat.map.offset.x = (mat.map.offset.x + dt * scrollSpeed) % 1;
+      });
+      slideTimer += dt;
+      if (slideTextures.length > 1 && slideTimer >= switchSeconds) {
+        slideTimer = 0;
+        currentSlide = (currentSlide + 1) % slideTextures.length;
+        applySlide(currentSlide);
+      }
+
+      // Gentle wind ripple on North & South Tifos (top pinned to bar, lower fabric billows softly)
+      [tifoNorth, tifoSouth].forEach((tf, tIdx) => {
+        const pos = tf.geo.attributes.position;
+        const base = tf.basePos;
+        const phaseOff = tIdx * 1.9;
+        for (let i = 0; i < pos.count; i++) {
+          const bx0 = base[i * 3];
+          const by0 = base[i * 3 + 1];
+          // Pin top edge (by0 === +tifoH/2 -> pinWeight = 0; bottom edge -> pinWeight = 1)
+          const pinWeight = Math.max(0, (tifoH * 0.5 - by0) / tifoH);
+          const wave =
+            Math.sin(bx0 * 0.34 + elapsed * 2.2 + phaseOff) * 0.24 +
+            Math.cos(by0 * 0.55 - elapsed * 1.7 + phaseOff) * 0.09;
+          pos.setZ(i, wave * pinWeight * pinWeight);
+        }
+        pos.needsUpdate = true;
+      });
+    },
+  };
+}
+
+/**
  * Assembles the full photorealistic overcast pitch environment.
  */
 export function buildEnvironment(scene) {
@@ -530,6 +779,10 @@ export function buildEnvironment(scene) {
   const fence = createPerimeterFence(chainTex);
   scene.add(fence);
 
+  // Perimeter LED sponsor boards (before fence) + Giant wind-rippling Tifos behind both goals (after fence)
+  const sponsors = createSponsorBoardsAndTifos();
+  scene.add(sponsors.group);
+
   // Surrounding Singapore school & HDB apartment blocks & trees
   const surroundings = createSurroundings();
   scene.add(surroundings);
@@ -545,6 +798,7 @@ export function buildEnvironment(scene) {
     },
     update(dt, elapsed) {
       sky.material.uniforms.uTime.value = elapsed;
+      sponsors.update(dt, elapsed);
 
       // Animate goal net ripple after a goal impact
       [northGoal, southGoal].forEach((g) => {
