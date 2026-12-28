@@ -21,8 +21,8 @@ let _assetPromise = null;
 let _cachedAsset = null;
 
 /**
- * Reads the GLB's baked diffuse map into a verified Uint8ClampedArray once,
- * preventing empty/black CanvasTextures if an ImageBitmap is detached or still decoding.
+ * Reads the GLB's baked diffuse map into a verified 1024x1024 Uint8ClampedArray once,
+ * preventing Chrome 2D-canvas GPU eviction / black textures and cutting RAM by 4x.
  */
 async function extractBaseDiffusePixels(sourceTex) {
   const img = sourceTex?.image;
@@ -38,9 +38,13 @@ async function extractBaseDiffusePixels(sourceTex) {
     // Continue and attempt canvas read
   }
 
-  const w = img.width || img.naturalWidth || 0;
-  const h = img.height || img.naturalHeight || 0;
-  if (w <= 0 || h <= 0) return null;
+  const srcW = img.width || img.naturalWidth || 0;
+  const srcH = img.height || img.naturalHeight || 0;
+  if (srcW <= 0 || srcH <= 0) return null;
+
+  // Cap recolor buffer at 1024x1024 (4x lighter than 2048x2048, crisp on 1.8m players)
+  const w = Math.min(1024, srcW);
+  const h = Math.min(1024, srcH);
 
   const canvas = document.createElement('canvas');
   canvas.width = w;
@@ -60,6 +64,9 @@ async function extractBaseDiffusePixels(sourceTex) {
         if (nonZero > 40) break;
       }
     }
+    // Release temporary 2D canvas immediately
+    canvas.width = 0;
+    canvas.height = 0;
     if (nonZero <= 40) return null;
     return { width: w, height: h, data: new Uint8ClampedArray(d) };
   } catch {
@@ -68,20 +75,15 @@ async function extractBaseDiffusePixels(sourceTex) {
 }
 
 /**
- * Generates a recolored CanvasTexture from the verified cached diffuse pixel buffer.
+ * Generates a recolored THREE.DataTexture directly from the cached RGBA buffer.
+ * Bypasses HTML <canvas> GPU backing stores so Chrome/ANGLE can never evict a kit texture to black.
  * Only remaps vibrant red kit pixels (jersey + socks), leaving skin, hair, eyes, and boots intact.
  */
 function buildKitDiffuseTexture(sourceTex, basePixels, kitVariant) {
   if (kitVariant === 'red' || !basePixels) return sourceTex;
 
   const { width: w, height: h, data: srcData } = basePixels;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return sourceTex;
-
-  const d = new Uint8ClampedArray(srcData);
+  const d = new Uint8Array(srcData);
 
   for (let i = 0; i < d.length; i += 4) {
     const r = d[i];
@@ -119,15 +121,18 @@ function buildKitDiffuseTexture(sourceTex, basePixels, kitVariant) {
       d[i] = Math.round(r + (tr - r) * strength);
       d[i + 1] = Math.round(g + (tg - g) * strength);
       d[i + 2] = Math.round(b + (tb - b) * strength);
+      d[i + 3] = 255;
     }
   }
 
-  ctx.putImageData(new ImageData(d, w, h), 0, 0);
-  const tex = new THREE.CanvasTexture(canvas);
+  const tex = new THREE.DataTexture(d, w, h, THREE.RGBAFormat);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.flipY = sourceTex.flipY;
   tex.wrapS = sourceTex.wrapS;
   tex.wrapT = sourceTex.wrapT;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   tex.anisotropy = 4;
   tex.needsUpdate = true;
   return tex;
