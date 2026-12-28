@@ -914,12 +914,12 @@ function triggerShot(powerNorm) {
   const aim = getAimForward();
   const horiz = new THREE.Vector3(aim.x, 0, aim.z).normalize();
 
-  // Authentic curled shot speed & arc from the left wing
-  const speed = 17 + p * 18.5;
-  const loft = 2.6 + p * 5.2 + Math.max(0, aim.y) * 4.5;
+  // 2x power thunderbolt shot speed & controlled arc so high-speed rockets stay on target
+  const speed = (17 + p * 18.5) * 2.0;
+  const loft = 1.8 + p * 3.8 + Math.max(0, aim.y) * 4.2;
 
   ball.vel.copy(horiz).multiplyScalar(speed);
-  ball.vel.y = Math.min(10.5, loft);
+  ball.vel.y = Math.min(8.8, loft);
   // Subtle right-footed inside curl toward far corner when attacking from left wing
   ball.spin.set(0, player.pos.x < -3 ? -4.2 * p : 2.6 * p, 0);
   ball.shotCooldown = 0.36;
@@ -980,10 +980,10 @@ function triggerPass(powerNorm = 0.55, isLofted = false) {
     evaluatePassOffside('red', best.root.position.x, best.root.position.z);
   }
 
-  // Swipe up -> high arcing lobbed pass (clears defenders' heads cleanly); no swipe up -> flat driven ground pass
-  const passSpeed = isLofted ? 14.5 + p * 15.0 : 12.0 + p * 16.5;
+  // Swipe up -> high arcing lobbed pass (clears defenders' heads cleanly); no swipe up -> 2x power flat driven ground pass
+  const passSpeed = isLofted ? 14.5 + p * 15.0 : (12.0 + p * 16.5) * 2.0;
   ball.vel.copy(targetDir).multiplyScalar(passSpeed);
-  ball.vel.y = isLofted ? 8.6 + p * 5.8 : 0.22 + p * 0.48;
+  ball.vel.y = isLofted ? 8.6 + p * 5.8 : 0.18 + p * 0.36;
   ball.spin.set(0, isLofted ? (player.pos.x < 0 ? 1.8 : -1.8) : 0, 0);
   ball.shotCooldown = 0.38;
   ball.lastTouchTeam = 'red';
@@ -1907,100 +1907,120 @@ function updatePovHandsOverlay(dt, speedNorm) {
 function updateBall(dt) {
   if (ball.shotCooldown > 0) ball.shotCooldown = Math.max(0, ball.shotCooldown - dt);
 
-  // Gravity & air drag
-  ball.vel.y -= 18.2 * dt;
-  const horizDrag = ball.pos.y <= BALL_RADIUS + 0.04 ? 1.75 : 0.34;
-  ball.vel.x -= ball.vel.x * horizDrag * dt;
-  ball.vel.z -= ball.vel.z * horizDrag * dt;
-
-  // Magnus lateral curve effect (realistic curling shots & crosses!)
-  if (Math.abs(ball.spin.y) > 0.05 && ball.pos.y > BALL_RADIUS + 0.05) {
-    ball.vel.x += ball.vel.z * ball.spin.y * 0.065 * dt;
-    ball.vel.z -= ball.vel.x * ball.spin.y * 0.065 * dt;
-    ball.spin.y *= Math.max(0, 1 - dt * 0.5);
-  }
-
-  ball.pos.addScaledVector(ball.vel, dt);
-
-  // Turf bounce
-  if (ball.pos.y < BALL_RADIUS) {
-    ball.pos.y = BALL_RADIUS;
-    if (ball.vel.y < -1.1) {
-      ball.vel.y = -ball.vel.y * 0.56;
-      audio.playTouch();
-    } else {
-      ball.vel.y = 0;
-    }
-  }
-
-  // Goal detection (North Goal: attacking!)
   const hw = PITCH.goalWidth / 2;
-  if (state.goalFreezeTimer <= 0) {
-    if (ball.pos.z < -PITCH.halfL - 0.12 && Math.abs(ball.pos.x) < hw - 0.12 && ball.pos.y < PITCH.goalHeight) {
-      state.scoreRed += 1;
-      syncGiantScoreboard();
-      env.northGoal.ripple = 1.0;
-      audio.playNetSwish();
-      audio.playGoalCheer();
-      const celebIdx = 1 + Math.floor(Math.random() * 4);
-      const celebNames = ['', 'Knee Slide', 'Fist Pump', 'Airplane Run', 'Crowd Salute'];
-      state.celebrationType = celebIdx;
-      state.celebrationTeam = 'red';
-      teammates.forEach((t) => { if (t.role !== 'gk') t.celebrationMode = celebIdx; });
-      showBanner('GOAL', celebNames[celebIdx], 2.5);
-      state.nextKickoffTeam = 'white';
-      state.goalFreezeTimer = 2.8;
-      ball.vel.multiplyScalar(0.32);
-    } else if (ball.pos.z > PITCH.halfL + 0.12 && Math.abs(ball.pos.x) < hw - 0.12 && ball.pos.y < PITCH.goalHeight) {
-      state.scoreBlue += 1;
-      syncGiantScoreboard();
-      env.southGoal.ripple = 1.0;
-      audio.playNetSwish();
-      audio.playWhistle(true);
-      const celebIdx = 1 + Math.floor(Math.random() * 4);
-      state.celebrationType = celebIdx;
-      state.celebrationTeam = 'white';
-      opponents.forEach((o) => { if (o.role !== 'gk') o.celebrationMode = celebIdx; });
-      showBanner('GOAL CONCEDED', 'Red to kick off from center', 2.4);
-      state.nextKickoffTeam = 'red';
-      state.goalFreezeTimer = 2.6;
-      ball.vel.multiplyScalar(0.32);
-    }
-  }
+  const fx = PITCH.halfW + 4.1;
+  const fz = PITCH.halfL + 4.3;
+  // Sub-step high-speed shots/passes so 2x rockets never tunnel through posts or goal nets
+  const subSteps = ball.vel.lengthSq() > 900 ? 3 : 1;
+  const sdt = dt / subSteps;
 
-  // Goalpost & crossbar clangs
-  [
-    [-hw, -PITCH.halfL],
-    [hw, -PITCH.halfL],
-    [-hw, PITCH.halfL],
-    [hw, PITCH.halfL],
-  ].forEach(([px, pz]) => {
-    const dx = ball.pos.x - px;
-    const dz = ball.pos.z - pz;
-    const dist = Math.hypot(dx, dz);
-    if (dist < BALL_RADIUS + 0.08 && ball.pos.y < PITCH.goalHeight + 0.08) {
-      const nx = dx / (dist || 1);
-      const nz = dz / (dist || 1);
-      ball.pos.x = px + nx * (BALL_RADIUS + 0.09);
-      ball.pos.z = pz + nz * (BALL_RADIUS + 0.09);
-      const dot = ball.vel.x * nx + ball.vel.z * nz;
-      if (dot < 0) {
-        ball.vel.x -= 1.85 * dot * nx;
-        ball.vel.z -= 1.85 * dot * nz;
-        audio.playPostClang();
+  for (let s = 0; s < subSteps; s++) {
+    // Gravity & air drag
+    ball.vel.y -= 18.2 * sdt;
+    const horizDrag = ball.pos.y <= BALL_RADIUS + 0.04 ? 1.75 : 0.34;
+    ball.vel.x -= ball.vel.x * horizDrag * sdt;
+    ball.vel.z -= ball.vel.z * horizDrag * sdt;
+
+    // Magnus lateral curve effect (realistic curling shots & crosses!)
+    if (Math.abs(ball.spin.y) > 0.05 && ball.pos.y > BALL_RADIUS + 0.05) {
+      ball.vel.x += ball.vel.z * ball.spin.y * 0.065 * sdt;
+      ball.vel.z -= ball.vel.x * ball.spin.y * 0.065 * sdt;
+      ball.spin.y *= Math.max(0, 1 - sdt * 0.5);
+    }
+
+    ball.pos.addScaledVector(ball.vel, sdt);
+
+    // Turf bounce
+    if (ball.pos.y < BALL_RADIUS) {
+      ball.pos.y = BALL_RADIUS;
+      if (ball.vel.y < -1.1) {
+        ball.vel.y = -ball.vel.y * 0.56;
+        audio.playTouch();
+      } else {
+        ball.vel.y = 0;
       }
     }
-  });
 
-  // Net back containment when ball enters goal
-  if (Math.abs(ball.pos.x) < hw && ball.pos.y < PITCH.goalHeight) {
-    if (ball.pos.z < -PITCH.halfL - PITCH.goalDepth + 0.25) {
-      ball.pos.z = -PITCH.halfL - PITCH.goalDepth + 0.25;
-      ball.vel.z = Math.abs(ball.vel.z) * 0.2;
+    // Goal detection (North Goal: attacking!)
+    if (state.goalFreezeTimer <= 0) {
+      if (ball.pos.z < -PITCH.halfL - 0.12 && Math.abs(ball.pos.x) < hw - 0.12 && ball.pos.y < PITCH.goalHeight) {
+        state.scoreRed += 1;
+        syncGiantScoreboard();
+        env.northGoal.ripple = 1.0;
+        audio.playNetSwish();
+        audio.playGoalCheer();
+        const celebIdx = 1 + Math.floor(Math.random() * 4);
+        const celebNames = ['', 'Knee Slide', 'Fist Pump', 'Airplane Run', 'Crowd Salute'];
+        state.celebrationType = celebIdx;
+        state.celebrationTeam = 'red';
+        teammates.forEach((t) => { if (t.role !== 'gk') t.celebrationMode = celebIdx; });
+        showBanner('GOAL', celebNames[celebIdx], 2.5);
+        state.nextKickoffTeam = 'white';
+        state.goalFreezeTimer = 2.8;
+        ball.vel.multiplyScalar(0.32);
+      } else if (ball.pos.z > PITCH.halfL + 0.12 && Math.abs(ball.pos.x) < hw - 0.12 && ball.pos.y < PITCH.goalHeight) {
+        state.scoreBlue += 1;
+        syncGiantScoreboard();
+        env.southGoal.ripple = 1.0;
+        audio.playNetSwish();
+        audio.playWhistle(true);
+        const celebIdx = 1 + Math.floor(Math.random() * 4);
+        state.celebrationType = celebIdx;
+        state.celebrationTeam = 'white';
+        opponents.forEach((o) => { if (o.role !== 'gk') o.celebrationMode = celebIdx; });
+        showBanner('GOAL CONCEDED', 'Red to kick off from center', 2.4);
+        state.nextKickoffTeam = 'red';
+        state.goalFreezeTimer = 2.6;
+        ball.vel.multiplyScalar(0.32);
+      }
     }
-    if (ball.pos.z > PITCH.halfL + PITCH.goalDepth - 0.25) {
-      ball.pos.z = PITCH.halfL + PITCH.goalDepth - 0.25;
-      ball.vel.z = -Math.abs(ball.vel.z) * 0.2;
+
+    // Goalpost & crossbar clangs
+    [
+      [-hw, -PITCH.halfL],
+      [hw, -PITCH.halfL],
+      [-hw, PITCH.halfL],
+      [hw, PITCH.halfL],
+    ].forEach(([px, pz]) => {
+      const dx = ball.pos.x - px;
+      const dz = ball.pos.z - pz;
+      const dist = Math.hypot(dx, dz);
+      if (dist < BALL_RADIUS + 0.08 && ball.pos.y < PITCH.goalHeight + 0.08) {
+        const nx = dx / (dist || 1);
+        const nz = dz / (dist || 1);
+        ball.pos.x = px + nx * (BALL_RADIUS + 0.09);
+        ball.pos.z = pz + nz * (BALL_RADIUS + 0.09);
+        const dot = ball.vel.x * nx + ball.vel.z * nz;
+        if (dot < 0) {
+          ball.vel.x -= 1.85 * dot * nx;
+          ball.vel.z -= 1.85 * dot * nz;
+          audio.playPostClang();
+        }
+      }
+    });
+
+    // Net back containment when ball enters goal
+    if (Math.abs(ball.pos.x) < hw && ball.pos.y < PITCH.goalHeight) {
+      if (ball.pos.z < -PITCH.halfL - PITCH.goalDepth + 0.25) {
+        ball.pos.z = -PITCH.halfL - PITCH.goalDepth + 0.25;
+        ball.vel.z = Math.abs(ball.vel.z) * 0.2;
+      }
+      if (ball.pos.z > PITCH.halfL + PITCH.goalDepth - 0.25) {
+        ball.pos.z = PITCH.halfL + PITCH.goalDepth - 0.25;
+        ball.vel.z = -Math.abs(ball.vel.z) * 0.2;
+      }
+    }
+
+    // Perimeter fence bounce so ball stays playable
+    if (ball.pos.x < -fx) { ball.pos.x = -fx; ball.vel.x = Math.abs(ball.vel.x) * 0.45; }
+    if (ball.pos.x > fx) { ball.pos.x = fx; ball.vel.x = -Math.abs(ball.vel.x) * 0.45; }
+    if (ball.pos.z < -fz && !(Math.abs(ball.pos.x) < hw && ball.pos.y < PITCH.goalHeight)) {
+      ball.pos.z = -fz;
+      ball.vel.z = Math.abs(ball.vel.z) * 0.45;
+    }
+    if (ball.pos.z > fz && !(Math.abs(ball.pos.x) < hw && ball.pos.y < PITCH.goalHeight)) {
+      ball.pos.z = fz;
+      ball.vel.z = -Math.abs(ball.vel.z) * 0.45;
     }
   }
 
@@ -2026,20 +2046,6 @@ function updateBall(dt) {
         }
       }
     }
-  }
-
-  // Perimeter fence bounce so ball stays playable
-  const fx = PITCH.halfW + 4.1;
-  const fz = PITCH.halfL + 4.3;
-  if (ball.pos.x < -fx) { ball.pos.x = -fx; ball.vel.x = Math.abs(ball.vel.x) * 0.45; }
-  if (ball.pos.x > fx) { ball.pos.x = fx; ball.vel.x = -Math.abs(ball.vel.x) * 0.45; }
-  if (ball.pos.z < -fz && !(Math.abs(ball.pos.x) < hw && ball.pos.y < PITCH.goalHeight)) {
-    ball.pos.z = -fz;
-    ball.vel.z = Math.abs(ball.vel.z) * 0.45;
-  }
-  if (ball.pos.z > fz && !(Math.abs(ball.pos.x) < hw && ball.pos.y < PITCH.goalHeight)) {
-    ball.pos.z = fz;
-    ball.vel.z = -Math.abs(ball.vel.z) * 0.45;
   }
 
   // Update visual mesh rotation from rolling velocity

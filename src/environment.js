@@ -669,19 +669,21 @@ function createSponsorBoardsAndTifos() {
   const tifoSouth = makeTifo(PITCH.halfL + 7.2, Math.PI, defaultConfig.tifoSouth);
 
   // --- 3. Giant Tifo-sized Scoreboard & Clock Board at Mid-Sideline (East side, facing pitch & Left Wing) ---
+  // Elevated high above the 5.4m perimeter fence so the entire board & bottom clock are never obstructed
   const scoreboardTexObj = createGiantScoreboardTexture();
+  const sbCenterY = 10.2;
   const sbGroup = new THREE.Group();
   sbGroup.position.set(PITCH.halfW + 7.2, 0, 0);
   sbGroup.rotation.y = -Math.PI / 2;
 
-  const sbPoleH = tifoCenterY + tifoH / 2 + 0.35;
+  const sbPoleH = sbCenterY + tifoH / 2 + 0.35;
   [-tifoW / 2 - 0.15, 0, tifoW / 2 + 0.15].forEach((px) => {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, sbPoleH, 8), poleMat);
     pole.position.set(px, sbPoleH / 2, -0.22);
     sbGroup.add(pole);
   });
   const sbBack = new THREE.Mesh(new THREE.BoxGeometry(tifoW + 0.4, tifoH + 0.4, 0.28), backFrameMat);
-  sbBack.position.set(0, tifoCenterY, -0.15);
+  sbBack.position.set(0, sbCenterY, -0.15);
   sbGroup.add(sbBack);
 
   const sbMat = new THREE.MeshStandardMaterial({
@@ -693,10 +695,10 @@ function createSponsorBoardsAndTifos() {
     metalness: 0.1,
   });
   const sbFace = new THREE.Mesh(new THREE.PlaneGeometry(tifoW, tifoH), sbMat);
-  sbFace.position.set(0, tifoCenterY, 0.01);
+  sbFace.position.set(0, sbCenterY, 0.01);
   sbGroup.add(sbFace);
 
-  addBoardSpotlights(sbGroup, tifoW, tifoCenterY + tifoH / 2);
+  addBoardSpotlights(sbGroup, tifoW, sbCenterY + tifoH / 2);
   group.add(sbGroup);
 
   // --- 4. Four Corner Stadium Floodlight Towers ---
