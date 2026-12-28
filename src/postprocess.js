@@ -64,16 +64,17 @@ const GoProLensShader = {
         col = mix(col, blurCol, smoothstep(0.28, 0.72, edgeDist) * 0.35 * uSprint);
       }
 
-      // Authentic overcast GoPro color grading (crisp greens, slightly lifted shadows)
-      col = pow(max(col, vec3(0.0)), vec3(0.985));
+      // Bright, crisp GoPro daylight color grading (compensates for EffectComposer tone-mapping & lifts shadows)
+      col *= 1.24;
+      col = pow(max(col, vec3(0.0)), vec3(0.90));
       float luma = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(vec3(luma), col, 1.06);
+      col = mix(vec3(luma), col, 1.14);
 
-      // Soft natural optical vignette
-      float vig = 1.0 - smoothstep(0.46, 0.96, edgeDist) * uVignette;
+      // Gentle optical vignette so corners stay bright and readable
+      float vig = 1.0 - smoothstep(0.55, 1.05, edgeDist) * uVignette;
       col *= vig;
 
-      gl_FragColor = vec4(col, 1.0);
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }
   `,
 };
@@ -93,9 +94,9 @@ export function createPostProcessor(renderer, scene, camera) {
       composer.setSize(w, h);
     },
     setGoProStrength(isPure) {
-      goproPass.uniforms.uDistortion.value = isPure ? 0.22 : 0.12;
-      goproPass.uniforms.uChromatic.value = isPure ? 0.0042 : 0.0022;
-      goproPass.uniforms.uVignette.value = isPure ? 0.36 : 0.22;
+      goproPass.uniforms.uDistortion.value = isPure ? 0.2 : 0.12;
+      goproPass.uniforms.uChromatic.value = isPure ? 0.0036 : 0.002;
+      goproPass.uniforms.uVignette.value = isPure ? 0.16 : 0.12;
     },
     setSprintAmount(amount) {
       goproPass.uniforms.uSprint.value = amount;

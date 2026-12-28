@@ -313,48 +313,48 @@ export function createMatchBallTexture() {
   c.height = S;
   const ctx = c.getContext('2d');
 
-  // Vibrant match yellow base
-  ctx.fillStyle = '#efd21d';
+  // High-contrast vivid neon-yellow match ball base (pops clearly against grass at any distance!)
+  ctx.fillStyle = '#fff52e';
   ctx.fillRect(0, 0, S, S);
 
   // Subtle leather grain
   const rand = seededRand(99);
-  for (let i = 0; i < 6000; i++) {
-    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,250,200,0.08)' : 'rgba(130,100,0,0.08)';
+  for (let i = 0; i < 4000; i++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,235,0.12)' : 'rgba(140,110,0,0.06)';
     ctx.fillRect(rand() * S, rand() * S, 2, 2);
   }
 
-  // Bold dark charcoal & magenta geometric graphic chevrons/panels
+  // Bold pitch-black & vibrant magenta-crimson geometric panels with white rim contrast
   const drawChevronBand = (offsetX, offsetY, rot) => {
     ctx.save();
     ctx.translate(offsetX, offsetY);
     ctx.rotate(rot);
 
-    ctx.fillStyle = '#1b1d20';
+    ctx.fillStyle = '#0d0f12';
     ctx.beginPath();
-    ctx.moveTo(-120, -45);
-    ctx.lineTo(0, -110);
-    ctx.lineTo(120, -45);
-    ctx.lineTo(82, 8);
-    ctx.lineTo(0, -40);
-    ctx.lineTo(-82, 8);
+    ctx.moveTo(-128, -48);
+    ctx.lineTo(0, -118);
+    ctx.lineTo(128, -48);
+    ctx.lineTo(86, 10);
+    ctx.lineTo(0, -42);
+    ctx.lineTo(-86, 10);
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = '#c81d62';
+    ctx.fillStyle = '#eb175e';
     ctx.beginPath();
-    ctx.moveTo(-110, 12);
+    ctx.moveTo(-116, 14);
     ctx.lineTo(0, -28);
-    ctx.lineTo(110, 12);
-    ctx.lineTo(86, 56);
-    ctx.lineTo(0, 16);
-    ctx.lineTo(-86, 56);
+    ctx.lineTo(116, 14);
+    ctx.lineTo(90, 62);
+    ctx.lineTo(0, 18);
+    ctx.lineTo(-90, 62);
     ctx.closePath();
     ctx.fill();
 
-    // Seam highlight
-    ctx.strokeStyle = 'rgba(30,30,30,0.65)';
-    ctx.lineWidth = 4;
+    // Crisp white accent seam for instant spin visibility
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.lineWidth = 5;
     ctx.stroke();
 
     ctx.restore();

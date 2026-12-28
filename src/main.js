@@ -87,7 +87,7 @@ try {
   throw new Error('WebGL initialization failed');
 }
 
-renderer.setPixelRatio(1);
+renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.3));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = false; // Crisp contact shadows active; dynamic shadow map toggled in High quality
 renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -121,8 +121,8 @@ const BALL_RADIUS = 0.175;
 const ballTex = createMatchBallTexture();
 const ballMat = new THREE.MeshStandardMaterial({
   map: ballTex,
-  roughness: 0.34,
-  metalness: 0.06,
+  roughness: 0.22,
+  metalness: 0.08,
 });
 const ballMesh = new THREE.Mesh(new THREE.SphereGeometry(BALL_RADIUS, 24, 18), ballMat);
 ballMesh.castShadow = true;
@@ -830,7 +830,8 @@ function applyViewModeLayout() {
 function applyGraphicsQuality(quality) {
   state.gfxQuality = quality === 'high' ? 'high' : 'smooth';
   const isHigh = state.gfxQuality === 'high' && !isSoftwareGl;
-  renderer.setPixelRatio(isHigh ? Math.min(window.devicePixelRatio || 1, 1.5) : 1);
+  const dpr = window.devicePixelRatio || 1;
+  renderer.setPixelRatio(isHigh ? Math.min(dpr, 2.0) : Math.min(dpr, 1.3));
   renderer.shadowMap.enabled = isHigh;
   renderer.shadowMap.needsUpdate = true;
   // Darker exposure & dimmer lights in Smooth mode so the pitch looks rich and never washed out
@@ -1065,10 +1066,10 @@ window.addEventListener('mousemove', (e) => {
       cancelCharge();
     }
     if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
-      player.manualLookTimer = 0.18;
+      player.manualLookTimer = ball.carrier === 'player' ? 0.35 : 0.18;
     }
-    player.yaw -= dx * sens * 1.8;
-    player.pitch = THREE.MathUtils.clamp(player.pitch - dy * sens * 1.5, -0.84, 0.52);
+    player.yaw -= dx * sens * 2.6;
+    player.pitch = THREE.MathUtils.clamp(player.pitch - dy * sens * 1.8, -0.84, 0.52);
   }
 });
 
@@ -1080,7 +1081,7 @@ canvas.addEventListener('touchstart', (e) => {
     lookTouchId = t.identifier;
     lastTouchLookX = t.clientX;
     lastTouchLookY = t.clientY;
-    player.manualLookTimer = 0.18;
+    player.manualLookTimer = ball.carrier === 'player' ? 0.35 : 0.18;
   }
 }, { passive: false });
 
@@ -1095,10 +1096,10 @@ canvas.addEventListener('touchmove', (e) => {
       lastTouchLookY = t.clientY;
       const dx = state.isRotatedLandscape ? rawDy : rawDx;
       const dy = state.isRotatedLandscape ? -rawDx : rawDy;
-      const touchSens = 0.0052;
+      const touchSens = 0.0105; // Crisp 2x swipe sensitivity for effortless 180-degree turns!
       player.yaw -= dx * touchSens;
-      player.pitch = THREE.MathUtils.clamp(player.pitch - dy * touchSens * 0.72, -0.84, 0.52);
-      player.manualLookTimer = 0.18;
+      player.pitch = THREE.MathUtils.clamp(player.pitch - dy * touchSens * 0.65, -0.84, 0.52);
+      player.manualLookTimer = ball.carrier === 'player' ? 0.35 : 0.18;
       break;
     }
   }
@@ -1550,16 +1551,16 @@ function updatePovHandsOverlay(dt, speedNorm) {
 
   povHandLeft.style.transform = computeHandTransform(leftSwing, -1);
 
-  // Calling for the ball: raise right hand high and perform exactly ONE clean wave!
+  // Calling for the ball: raise right hand all the way up to the top of the screen, nearly vertical, 1 clean wave!
   if (state.handCallTimer > 0) {
     const dur = 0.85;
     const p = Math.max(0, Math.min(1, 1 - state.handCallTimer / dur));
-    const lift = Math.sin(p * Math.PI); // Smooth 0 -> 1 -> 0 single raise & lower
-    const singleWave = Math.sin(p * Math.PI * 2) * lift; // Exactly 1 side-to-side wave!
-    const ry = 58 * (1 - lift) - 32 * lift;
-    const rx = -8 * lift + singleWave * 3.8;
-    const rRot = -14 * lift + singleWave * 11;
-    const rScale = 1.0 + 0.14 * lift;
+    const lift = Math.sin(p * Math.PI);
+    const singleWave = Math.sin(p * Math.PI * 2) * lift;
+    const ry = 58 * (1 - lift) - 52 * lift;
+    const rx = -11 * lift + singleWave * 3.4;
+    const rRot = -30 * lift + singleWave * 9;
+    const rScale = 1.0 + 0.2 * lift;
     povHandRight.style.transform = `translate3d(${rx.toFixed(2)}vw, ${ry.toFixed(2)}vh, 0) rotate(${rRot.toFixed(2)}deg) scale(${rScale.toFixed(3)})`;
   } else {
     povHandRight.style.transform = computeHandTransform(rightSwing, 1);
@@ -2129,49 +2130,66 @@ function updateAI(dt) {
       }
       t.holdingBall = false;
 
-      // Active sweeper-keeper rush if ball enters Red's penalty area (z >= 36, |x| <= 19.5)
+      // Active sweeper-keeper & high-cross interception for Red GK!
       const inRedBox = ball.pos.z >= 36.0 && Math.abs(ball.pos.x) <= 19.5 && !isBallHeldByGK();
-      if (inRedBox && state.goalFreezeTimer <= 0) {
-        const rushX = THREE.MathUtils.clamp(ball.pos.x, -16.5, 16.5);
-        const rushZ = THREE.MathUtils.clamp(ball.pos.z, 37.5, 51.0);
+      const incomingHighRed = ball.vel.z > 3.5 && ball.pos.z > 14 && ball.pos.y > 1.2 && !isBallHeldByGK();
+      if ((inRedBox || incomingHighRed) && state.goalFreezeTimer <= 0) {
+        const tToLine = ball.vel.z > 1 ? THREE.MathUtils.clamp((49.5 - ball.pos.z) / ball.vel.z, 0, 1.4) : 0;
+        const predX = THREE.MathUtils.clamp(ball.pos.x + ball.vel.x * tToLine, -5.2, 5.2);
+        const rushX = inRedBox ? THREE.MathUtils.clamp(ball.pos.x, -16.5, 16.5) : predX;
+        const rushZ = inRedBox ? THREE.MathUtils.clamp(ball.pos.z, 38.0, 51.0) : 47.8;
         const rdx = rushX - t.root.position.x;
         const rdz = rushZ - t.root.position.z;
         const rd = Math.hypot(rdx, rdz) || 1;
-        const rushSpeed = rd > 1.2 ? 6.4 : 4.2;
-        t.vx = THREE.MathUtils.lerp(t.vx, (rdx / rd) * rushSpeed, dt * 6.5);
-        t.vz = THREE.MathUtils.lerp(t.vz, (rdz / rd) * rushSpeed, dt * 6.5);
+        const rushSpeed = rd > 1.0 ? 7.4 : 4.5;
+        t.vx = THREE.MathUtils.lerp(t.vx, (rdx / rd) * rushSpeed, dt * 7.2);
+        t.vz = THREE.MathUtils.lerp(t.vz, (rdz / rd) * rushSpeed, dt * 7.2);
         t.root.position.x += t.vx * dt;
         t.root.position.z += t.vz * dt;
       } else {
         const targetX = THREE.MathUtils.clamp(ball.pos.x * 0.34, -3.1, 3.1);
         const dx = targetX - t.root.position.x;
-        t.vx = THREE.MathUtils.lerp(t.vx, THREE.MathUtils.clamp(dx * 4.8, -5.8, 5.8), dt * 5.2);
+        t.vx = THREE.MathUtils.lerp(t.vx, THREE.MathUtils.clamp(dx * 5.2, -6.4, 6.4), dt * 5.8);
         t.vz = THREE.MathUtils.lerp(t.vz, (t.homeZ - t.root.position.z) * 2.5, dt * 4.0);
         t.root.position.x += t.vx * dt;
         t.root.position.z += t.vz * dt;
       }
       t.root.rotation.y = Math.atan2(ball.pos.x - t.root.position.x, ball.pos.z - t.root.position.z);
 
-      // Home Red GK ball handling with real FIFA back-pass rule:
-      // - Last touched by OPPONENT ('white') -> may catch & hold OR kick/parry directly!
-      // - Last touched by TEAMMATE ('red')   -> CANNOT pick up with hands; must kick long or pass!
+      // Home Red GK ball handling (including high-claim aerial catch/tip on long crosses!)
       const distToBall = Math.hypot(ball.pos.x - t.root.position.x, ball.pos.z - t.root.position.z);
       const ballSpeed = Math.hypot(ball.vel.x, ball.vel.z);
       const isBackPass = ball.lastTouchTeam === 'red';
+      const isHighCross = ball.pos.y >= 1.65 && ball.pos.y <= 3.1;
       if (
         ball.aiTouchLock <= 0 &&
         ball.carrier !== t &&
-        distToBall < 2.1 &&
-        ball.pos.y < 2.35 &&
+        distToBall < (isHighCross ? 2.65 : 2.15) &&
+        ball.pos.y < 3.1 &&
         t.diveTimer <= 0 &&
         state.goalFreezeTimer <= 0 &&
         (inRedBox || ball.vel.z > 2 || ballSpeed < 10)
       ) {
         if (isBackPass) {
-          // Back-pass rule: feet only (clear long or pass out)
           gkClearOrPass(t, 'red');
-        } else if (ballSpeed < 18 && Math.random() < 0.72) {
-          // Opponent touch -> GK catches & holds securely!
+        } else if (isHighCross) {
+          // High-claim jump catches or tips long crosses cleanly!
+          t.gkJumpTimer = 0.58;
+          if (Math.random() < 0.72) {
+            ball.carrier = t;
+            ball.lastTouchTeam = 'red';
+            ball.vel.set(0, 0, 0);
+            t.gkHoldTimer = 1.45;
+            audio.playTouch();
+            showBanner('KEEPER CLAIM', 'Red keeper claims the cross', 1.15);
+          } else {
+            ball.vel.set((Math.random() - 0.5) * 10, 5.5, -14.0);
+            ball.carrier = null;
+            ball.aiTouchLock = 0.35;
+            audio.playKick(0.6);
+            showBanner('KEEPER PUNCH', 'Red keeper punches clear', 1.15);
+          }
+        } else if (ballSpeed < 19 && Math.random() < 0.74) {
           ball.carrier = t;
           ball.lastTouchTeam = 'red';
           ball.vel.set(0, 0, 0);
@@ -2179,7 +2197,6 @@ function updateAI(dt) {
           audio.playTouch();
           showBanner('KEEPER CATCH', 'Red keeper holds the ball', 1.15);
         } else if (ballSpeed < 14) {
-          // Opponent loose ball in box -> direct clearance/pass
           gkClearOrPass(t, 'red');
         } else {
           t.diveDir = ball.pos.x > t.root.position.x ? 1 : -1;
@@ -2429,49 +2446,66 @@ function updateAI(dt) {
       }
       o.holdingBall = false;
 
-      // Active sweeper-keeper rush if ball enters White's penalty area (z <= -36, |x| <= 19.5)
+      // Active sweeper-keeper & high-cross interception for White GK (stops easy long-range cross goals!)
       const inWhiteBox = ball.pos.z <= -36.0 && Math.abs(ball.pos.x) <= 19.5 && !isBallHeldByGK();
-      if (inWhiteBox && state.goalFreezeTimer <= 0) {
-        const rushX = THREE.MathUtils.clamp(ball.pos.x, -16.5, 16.5);
-        const rushZ = THREE.MathUtils.clamp(ball.pos.z, -51.0, -37.5);
+      const incomingHighWhite = ball.vel.z < -3.5 && ball.pos.z < -14 && ball.pos.y > 1.2 && !isBallHeldByGK();
+      if ((inWhiteBox || incomingHighWhite) && state.goalFreezeTimer <= 0) {
+        const tToLine = ball.vel.z < -1 ? THREE.MathUtils.clamp((-49.5 - ball.pos.z) / ball.vel.z, 0, 1.4) : 0;
+        const predX = THREE.MathUtils.clamp(ball.pos.x + ball.vel.x * tToLine, -5.2, 5.2);
+        const rushX = inWhiteBox ? THREE.MathUtils.clamp(ball.pos.x, -16.5, 16.5) : predX;
+        const rushZ = inWhiteBox ? THREE.MathUtils.clamp(ball.pos.z, -51.0, -38.0) : -47.8;
         const rdx = rushX - o.root.position.x;
         const rdz = rushZ - o.root.position.z;
         const rd = Math.hypot(rdx, rdz) || 1;
-        const rushSpeed = rd > 1.2 ? 6.6 : 4.2;
-        o.vx = THREE.MathUtils.lerp(o.vx, (rdx / rd) * rushSpeed, dt * 6.5);
-        o.vz = THREE.MathUtils.lerp(o.vz, (rdz / rd) * rushSpeed, dt * 6.5);
+        const rushSpeed = rd > 1.0 ? 7.6 : 4.5;
+        o.vx = THREE.MathUtils.lerp(o.vx, (rdx / rd) * rushSpeed, dt * 7.2);
+        o.vz = THREE.MathUtils.lerp(o.vz, (rdz / rd) * rushSpeed, dt * 7.2);
         o.root.position.x += o.vx * dt;
         o.root.position.z += o.vz * dt;
       } else {
         const targetX = THREE.MathUtils.clamp(ball.pos.x * 0.34, -3.2, 3.2);
         const dx = targetX - o.root.position.x;
-        o.vx = THREE.MathUtils.lerp(o.vx, THREE.MathUtils.clamp(dx * 5.2, -6.5, 6.5), dt * 6);
+        o.vx = THREE.MathUtils.lerp(o.vx, THREE.MathUtils.clamp(dx * 5.6, -6.8, 6.8), dt * 6.2);
         o.vz = THREE.MathUtils.lerp(o.vz, (o.homeZ - o.root.position.z) * 2.5, dt * 4.0);
         o.root.position.x += o.vx * dt;
         o.root.position.z += o.vz * dt;
       }
       o.root.rotation.y = Math.atan2(ball.pos.x - o.root.position.x, ball.pos.z - o.root.position.z);
 
-      // Away White GK ball handling with real FIFA back-pass rule:
-      // - Last touched by OPPONENT ('red')   -> may catch & hold OR kick/parry directly!
-      // - Last touched by TEAMMATE ('white') -> CANNOT pick up with hands; must kick long or pass!
+      // Away White GK ball handling (including high-claim aerial catch/tip on long crosses!)
       const distToBall = Math.hypot(ball.pos.x - o.root.position.x, ball.pos.z - o.root.position.z);
       const ballSpeed = Math.hypot(ball.vel.x, ball.vel.z);
       const isBackPass = ball.lastTouchTeam === 'white';
+      const isHighCross = ball.pos.y >= 1.65 && ball.pos.y <= 3.1;
       if (
         ball.aiTouchLock <= 0 &&
         ball.carrier !== o &&
-        distToBall < 2.15 &&
-        ball.pos.y < 2.35 &&
+        distToBall < (isHighCross ? 2.7 : 2.2) &&
+        ball.pos.y < 3.1 &&
         o.diveTimer <= 0 &&
         state.goalFreezeTimer <= 0 &&
         (inWhiteBox || ball.vel.z < -2 || ballSpeed < 10)
       ) {
         if (isBackPass) {
-          // Back-pass rule: feet only (clear long or pass out)
           gkClearOrPass(o, 'white');
-        } else if (ballSpeed < 19 && Math.random() < 0.7) {
-          // Opponent touch -> GK catches & holds securely!
+        } else if (isHighCross) {
+          // High-claim jump catches or punches long crosses away cleanly!
+          o.gkJumpTimer = 0.58;
+          if (Math.random() < 0.72) {
+            ball.carrier = o;
+            ball.lastTouchTeam = 'white';
+            ball.vel.set(0, 0, 0);
+            o.gkHoldTimer = 1.45;
+            audio.playTouch();
+            showBanner('KEEPER CLAIM', 'White keeper claims the cross', 1.2);
+          } else {
+            ball.vel.set((Math.random() - 0.5) * 10, 5.5, 14.0);
+            ball.carrier = null;
+            ball.aiTouchLock = 0.35;
+            audio.playKick(0.65);
+            showBanner('KEEPER PUNCH', 'White keeper punches clear', 1.2);
+          }
+        } else if (ballSpeed < 20 && Math.random() < 0.74) {
           ball.carrier = o;
           ball.lastTouchTeam = 'white';
           ball.vel.set(0, 0, 0);
@@ -2479,7 +2513,6 @@ function updateAI(dt) {
           audio.playTouch();
           showBanner('KEEPER CATCH', 'White keeper holds the ball', 1.2);
         } else if (ballSpeed < 14) {
-          // Opponent loose ball in box -> direct clearance/pass
           gkClearOrPass(o, 'white');
         } else {
           o.diveDir = ball.pos.x > o.root.position.x ? -1 : 1;

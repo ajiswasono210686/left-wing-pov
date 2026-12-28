@@ -1453,6 +1453,19 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
         abdR = -0.1;
         elbowYawL = 0.28;
         elbowYawR = -0.28;
+      } else if (this.gkJumpTimer > 0) {
+        // Goalkeeper vertical high-claim jump reaching up for long crosses!
+        this.gkJumpTimer = Math.max(0, this.gkJumpTimer - dt);
+        const arc = Math.sin(clamp(1 - this.gkJumpTimer / 0.58, 0, 1) * Math.PI);
+        armL = 2.85 * arc;
+        armR = 2.85 * arc;
+        abdL = 0.14;
+        abdR = 0.14;
+        elbowL = 0.22;
+        elbowR = 0.22;
+        rPose = [0.65 * arc, 1.25 * arc, 0.35];
+        lPose = [-0.15 * arc, 0.25 * arc, 0.2];
+        body.position.y = arc * 0.68;
       } else if (this.refSignalTimer > 0) {
         // Referee raises right arm cleanly to signal offside or free kick!
         this.refSignalTimer = Math.max(0, this.refSignalTimer - dt);
