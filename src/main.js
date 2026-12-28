@@ -1497,20 +1497,20 @@ function updatePovHandsOverlay(dt, speedNorm) {
     const wave = Math.sin(elapsed * 10);
     if (state.celebrationType === 1) {
       // Knee slide: both hands open wide & pumping low
-      povHandLeft.style.transform = `translate3d(-6vw, ${(6 + wave * 3).toFixed(1)}vh, 0) rotate(-18deg) scale(1.06)`;
-      povHandRight.style.transform = `translate3d(6vw, ${(6 - wave * 3).toFixed(1)}vh, 0) rotate(18deg) scale(1.06)`;
+      povHandLeft.style.transform = `translate3d(-6vw, ${(2 + wave * 3).toFixed(1)}vh, 0) rotate(-14deg) scale(1.04)`;
+      povHandRight.style.transform = `translate3d(6vw, ${(2 - wave * 3).toFixed(1)}vh, 0) rotate(14deg) scale(1.04)`;
     } else if (state.celebrationType === 2) {
       // Fist pump / jump: both hands raised high pumping!
-      povHandLeft.style.transform = `translate3d(-2vw, ${(-8 + wave * 6).toFixed(1)}vh, 0) rotate(10deg) scale(1.1)`;
-      povHandRight.style.transform = `translate3d(2vw, ${(-8 - wave * 6).toFixed(1)}vh, 0) rotate(-10deg) scale(1.1)`;
+      povHandLeft.style.transform = `translate3d(-2vw, ${(-24 + wave * 6).toFixed(1)}vh, 0) rotate(8deg) scale(1.08)`;
+      povHandRight.style.transform = `translate3d(2vw, ${(-24 - wave * 6).toFixed(1)}vh, 0) rotate(-8deg) scale(1.08)`;
     } else if (state.celebrationType === 3) {
       // Airplane run: arms outstretched wide to the sides
-      povHandLeft.style.transform = `translate3d(-11vw, 10vh, 0) rotate(-28deg) scale(1.04)`;
-      povHandRight.style.transform = `translate3d(11vw, 10vh, 0) rotate(28deg) scale(1.04)`;
+      povHandLeft.style.transform = `translate3d(-11vw, 6vh, 0) rotate(-22deg) scale(1.02)`;
+      povHandRight.style.transform = `translate3d(11vw, 6vh, 0) rotate(22deg) scale(1.02)`;
     } else {
       // Salute / crowd wave: right hand raised high waving
-      povHandLeft.style.transform = `translate3d(0, 54vh, 0)`;
-      povHandRight.style.transform = `translate3d(${(-4 + wave * 4).toFixed(1)}vw, ${(-10 + Math.abs(wave) * 3).toFixed(1)}vh, 0) rotate(${(-12 + wave * 12).toFixed(1)}deg) scale(1.1)`;
+      povHandLeft.style.transform = `translate3d(0, 56vh, 0)`;
+      povHandRight.style.transform = `translate3d(${(-2 + wave * 3).toFixed(1)}vw, ${(-32 + Math.abs(wave) * 4).toFixed(1)}vh, 0) rotate(${(8 + wave * 9).toFixed(1)}deg) scale(1.08)`;
     }
     return;
   }
@@ -1530,38 +1530,39 @@ function updatePovHandsOverlay(dt, speedNorm) {
   const rightSwing = -leftSwing;
 
   const computeHandTransform = (swing, side) => {
-    const idleDropVh = 58 * (1 - run);
+    const idleDropVh = 56 * (1 - run);
     const forwardAmt = Math.max(0, swing);
     const backAmt = Math.max(0, -swing);
 
     const fwdEase = Math.sin(forwardAmt * Math.PI * 0.5);
     const backEase = backAmt * backAmt * 0.55 + backAmt * 0.45;
 
-    const runYVh = (16 - fwdEase * 18 + backEase * 48) * run;
+    const runYVh = (14 - fwdEase * 22 + backEase * 46) * run;
     const totalYVh = idleDropVh + runYVh + recoil * 4.5 * run;
 
     const inwardVw = (-side * fwdEase * 3.8 + side * backEase * 3.2) * run;
     const totalXVw = bankVw * run + inwardVw + side * recoil * 2.2 * run;
 
-    const rotDeg = (side * (-fwdEase * 11 + backEase * 14)) * run + side * recoil * 8 * run;
-    const scale = 1.0 + (fwdEase * 0.07 - backEase * 0.14) * run;
+    const rotDeg = (side * (-fwdEase * 9 + backEase * 12)) * run + side * recoil * 7 * run;
+    const scale = 1.0 + (fwdEase * 0.05 - backEase * 0.1) * run;
 
     return `translate3d(${totalXVw.toFixed(2)}vw, ${totalYVh.toFixed(2)}vh, 0) rotate(${rotDeg.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
   };
 
   povHandLeft.style.transform = computeHandTransform(leftSwing, -1);
 
-  // Calling for the ball: raise right hand high to the top of the screen at ~70° vertical angle, 1 clean wave!
+  // Calling for the ball: raise right hand high to the top of the screen at ~70° vertical angle,
+  // with full forearm & red jersey sleeve anchored cleanly below the bottom edge (never cut off!)
   if (state.handCallTimer > 0) {
     const dur = 0.85;
     const p = Math.max(0, Math.min(1, 1 - state.handCallTimer / dur));
     const lift = Math.sin(p * Math.PI);
     const singleWave = Math.sin(p * Math.PI * 2) * lift;
-    const ry = 58 * (1 - lift) - 54 * lift;
-    const rx = 4 * lift + singleWave * 3.0;
-    // Source hand sits ~51° from horizontal; +20° clockwise brings it to ~70° upright vertical!
-    const rRot = 20 * lift + singleWave * 8;
-    const rScale = 1.0 + 0.18 * lift;
+    const ry = 56 * (1 - lift) - 44 * lift;
+    const rx = 2 * lift + singleWave * 2.5;
+    // Extended right arm sits ~60° from horizontal; +10° clockwise brings it to ~70° upright vertical!
+    const rRot = 10 * lift + singleWave * 7;
+    const rScale = 1.0 + 0.12 * lift;
     povHandRight.style.transform = `translate3d(${rx.toFixed(2)}vw, ${ry.toFixed(2)}vh, 0) rotate(${rRot.toFixed(2)}deg) scale(${rScale.toFixed(3)})`;
   } else {
     povHandRight.style.transform = computeHandTransform(rightSwing, 1);

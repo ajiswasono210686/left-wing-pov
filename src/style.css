@@ -89,34 +89,34 @@ button:focus-visible {
 
 .pov-hand {
   position: absolute;
-  bottom: -4vh;
-  height: clamp(30vh, 42vh, 50vh);
+  bottom: -46vh;
+  height: clamp(74vh, 88vh, 98vh);
   width: auto;
-  max-width: 48vw;
+  max-width: 72vw;
   object-fit: contain;
   will-change: transform;
-  transform: translate3d(0, 58vh, 0);
+  transform: translate3d(0, 56vh, 0);
   filter: drop-shadow(0 8px 14px rgba(10, 14, 10, 0.35)) brightness(0.96) contrast(1.03);
 }
 
 .pov-hand-left {
-  left: clamp(-2vw, 3vw, 7vw);
+  left: clamp(-6vw, 0vw, 4vw);
   transform-origin: bottom left;
 }
 
 .pov-hand-right {
-  right: clamp(-2vw, 3vw, 7vw);
+  right: clamp(-6vw, 0vw, 4vw);
   transform-origin: bottom right;
 }
 
 /* On tablet & wider screens, bring hands closer toward center (matching natural phone framing) */
 @media (min-width: 720px) {
   .pov-hand-left {
-    left: calc(50% - clamp(200px, 31vw, 360px));
+    left: calc(50% - clamp(230px, 34vw, 410px));
   }
 
   .pov-hand-right {
-    right: calc(50% - clamp(200px, 31vw, 360px));
+    right: calc(50% - clamp(230px, 34vw, 410px));
   }
 }
 
