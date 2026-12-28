@@ -574,19 +574,36 @@ function createSponsorBoardsAndTifos() {
   const tifoNorth = makeTifo(-(PITCH.halfL + 7.2), 0, defaultConfig.tifoNorth);
   const tifoSouth = makeTifo(PITCH.halfL + 7.2, Math.PI, defaultConfig.tifoSouth);
 
-  const applyTifoCfg = (tifoObj, cfg) => {
+  let northTex = tifoNorth.mat.map;
+  let southTex = tifoSouth.mat.map;
+  let tifoSwapped = false;
+
+  const syncTifoMaps = () => {
+    tifoNorth.mat.map = tifoSwapped ? southTex : northTex;
+    tifoSouth.mat.map = tifoSwapped ? northTex : southTex;
+    tifoNorth.mat.needsUpdate = true;
+    tifoSouth.mat.needsUpdate = true;
+  };
+
+  const applyTifoCfg = (slot, cfg) => {
     if (!cfg) return;
+    const setTex = (tex) => {
+      if (slot === 'north') {
+        if (northTex && northTex !== tex) northTex.dispose?.();
+        northTex = tex;
+      } else {
+        if (southTex && southTex !== tex) southTex.dispose?.();
+        southTex = tex;
+      }
+      syncTifoMaps();
+    };
     if (cfg.imageUrl) {
       texLoader.load(cfg.imageUrl, (imgTex) => {
         imgTex.colorSpace = THREE.SRGBColorSpace;
-        tifoObj.mat.map?.dispose?.();
-        tifoObj.mat.map = imgTex;
-        tifoObj.mat.needsUpdate = true;
+        setTex(imgTex);
       });
     } else {
-      tifoObj.mat.map?.dispose?.();
-      tifoObj.mat.map = createTifoBannerTexture(cfg);
-      tifoObj.mat.needsUpdate = true;
+      setTex(createTifoBannerTexture(cfg));
     }
   };
 
@@ -594,13 +611,17 @@ function createSponsorBoardsAndTifos() {
     .then((r) => (r.ok ? r.json() : null))
     .then((cfg) => {
       if (!cfg) return;
-      if (cfg.tifoNorth) applyTifoCfg(tifoNorth, cfg.tifoNorth);
-      if (cfg.tifoSouth) applyTifoCfg(tifoSouth, cfg.tifoSouth);
+      if (cfg.tifoNorth) applyTifoCfg('north', cfg.tifoNorth);
+      if (cfg.tifoSouth) applyTifoCfg('south', cfg.tifoSouth);
     })
     .catch(() => {});
 
   return {
     group,
+    setTifoSwapped(swapped) {
+      tifoSwapped = Boolean(swapped);
+      syncTifoMaps();
+    },
     update() {},
   };
 }
@@ -687,6 +708,9 @@ export function buildEnvironment(scene) {
       hemi.intensity = isHigh ? 1.75 : 1.1;
       sun.intensity = isHigh ? 1.55 : 0.98;
       fill.intensity = isHigh ? 0.85 : 0.42;
+    },
+    setTifoSwapped(swapped) {
+      sponsors.setTifoSwapped(swapped);
     },
     update(dt, elapsed) {
       sky.material.uniforms.uTime.value = elapsed;

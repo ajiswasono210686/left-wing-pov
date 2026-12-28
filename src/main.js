@@ -323,6 +323,7 @@ function resetPlayPositions(resetScore = false, kickoffTeam = 'red') {
     scoreRedEl.textContent = '0';
     scoreBlueEl.textContent = '0';
     clockEl.textContent = '1H 00:00';
+    env.setTifoSwapped(false);
     kickoffTeam = 'red';
   }
 
@@ -2917,6 +2918,7 @@ function animate(nowMs = performance.now()) {
         state.half = 2;
         state.clockSec = 300;
         clockEl.textContent = '2H 05:00';
+        env.setTifoSwapped(true);
         resetPlayPositions(false, 'white');
         audio.playWhistle(false);
         showBanner('SECOND HALF', 'Babak 2 dimulai (5 menit)', 1.8);
