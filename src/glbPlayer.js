@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { getKitColor, getKitPattern } from './kits.js';
 
 const MODEL_URL = '/low-poly-soccer-player.glb';
 const TARGET_HEIGHT = 1.82;
@@ -19,6 +20,10 @@ export const GLB_ARM_REST_ABD = 0.24;
 
 let _assetPromise = null;
 let _cachedAsset = null;
+const _pendingTeamKits = {
+  red: { colorId: 'red', patternId: 'solid' },
+  white: { colorId: 'white', patternId: 'solid' },
+};
 
 /**
  * Reads the GLB's baked diffuse map into a verified 1024x1024 Uint8ClampedArray once,
@@ -79,8 +84,9 @@ async function extractBaseDiffusePixels(sourceTex) {
  * Bypasses HTML <canvas> GPU backing stores so Chrome/ANGLE can never evict a kit texture to black.
  * Only remaps vibrant red kit pixels (jersey + socks), leaving skin, hair, eyes, and boots intact.
  */
-function buildKitDiffuseTexture(sourceTex, basePixels, kitVariant) {
-  if (kitVariant === 'red' || !basePixels) return sourceTex;
+function buildKitDiffuseTexture(sourceTex, basePixels, kitVariant, customRgb = null) {
+  if (!basePixels) return sourceTex;
+  if (kitVariant === 'red' && !customRgb) return sourceTex;
 
   const { width: w, height: h, data: srcData } = basePixels;
   const d = new Uint8Array(srcData);
@@ -100,7 +106,11 @@ function buildKitDiffuseTexture(sourceTex, basePixels, kitVariant) {
       const shade = clamp((r * 0.72 + g * 0.2 + b * 0.08) / 215, 0.28, 1.08);
 
       let tr, tg, tb;
-      if (kitVariant === 'white') {
+      if (customRgb) {
+        tr = Math.min(255, shade * customRgb[0] + 10);
+        tg = Math.min(255, shade * customRgb[1] + 10);
+        tb = Math.min(255, shade * customRgb[2] + 10);
+      } else if (kitVariant === 'white') {
         tr = Math.min(252, shade * 238 + 10);
         tg = Math.min(254, shade * 242 + 11);
         tb = Math.min(255, shade * 248 + 12);
@@ -339,10 +349,10 @@ function buildCleanedSkinnedGeometry(sourceGeo, worldMatrix) {
  * Adds a lightweight per-kit vertex color mask so away & goalkeeper shorts
  * switch from white to royal blue / dark charcoal while keeping jersey & skin untouched.
  */
-function buildKitGeometryVariant(baseGeo, shortsTintHex) {
-  const geo = baseGeo.clone();
+function applyShortsVertexTint(geo, shortsTintHex) {
   const pos = geo.attributes.position;
-  const colors = new Float32Array(pos.count * 3);
+  let colorAttr = geo.attributes.color;
+  const colors = colorAttr ? colorAttr.array : new Float32Array(pos.count * 3);
   const tint = new THREE.Color(shortsTintHex);
 
   for (let i = 0; i < pos.count; i++) {
@@ -363,8 +373,64 @@ function buildKitGeometryVariant(baseGeo, shortsTintHex) {
     colors[i * 3 + 2] = 1 + (tint.b - 1) * mask;
   }
 
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  if (colorAttr) {
+    colorAttr.needsUpdate = true;
+  } else {
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  }
+}
+
+function buildKitGeometryVariant(baseGeo, shortsTintHex) {
+  const geo = baseGeo.clone();
+  applyShortsVertexTint(geo, shortsTintHex);
   return geo;
+}
+
+function attachJerseyPatternShader(mat, initialPatternCode, initialAccentRgb) {
+  const accentColor = new THREE.Color().setRGB(
+    initialAccentRgb[0] / 255,
+    initialAccentRgb[1] / 255,
+    initialAccentRgb[2] / 255,
+    THREE.SRGBColorSpace
+  );
+  const kitUniforms = {
+    uPatternType: { value: initialPatternCode },
+    uAccentColor: { value: accentColor },
+  };
+  mat.userData.kitUniforms = kitUniforms;
+  mat.customProgramCacheKey = () => 'glb-jersey-pattern-v1';
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uPatternType = kitUniforms.uPatternType;
+    shader.uniforms.uAccentColor = kitUniforms.uAccentColor;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vKitLocalPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvKitLocalPos = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying vec3 vKitLocalPos;\nuniform float uPatternType;\nuniform vec3 uAccentColor;'
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        if (uPatternType > 0.5 && vKitLocalPos.y > 0.94 && vKitLocalPos.y < 1.47 && abs(vKitLocalPos.x) < 0.235) {
+          float patMask = 0.0;
+          if (uPatternType < 1.5) {
+            patMask = smoothstep(-0.08, 0.08, sin(vKitLocalPos.x * 56.0));
+          } else if (uPatternType < 2.5) {
+            patMask = smoothstep(-0.08, 0.08, sin((vKitLocalPos.y - 0.94) * 44.0));
+          } else {
+            float diag = abs(vKitLocalPos.x * 1.1 + (vKitLocalPos.y - 1.19) * 0.85);
+            patMask = 1.0 - smoothstep(0.068, 0.082, diag);
+          }
+          float yEdge = smoothstep(0.94, 0.965, vKitLocalPos.y) * smoothstep(1.47, 1.435, vKitLocalPos.y);
+          float xEdge = smoothstep(0.235, 0.205, abs(vKitLocalPos.x));
+          patMask *= yEdge * xEdge;
+          float luma = clamp(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)) * 1.45 + 0.22, 0.42, 1.15);
+          diffuseColor.rgb = mix(diffuseColor.rgb, uAccentColor * luma, patMask * 0.92);
+        }`
+      );
+  };
 }
 
 /**
@@ -399,9 +465,9 @@ export function loadGlbPlayerAsset() {
         const ormMap = srcMat?.roughnessMap || srcMat?.metalnessMap || null;
         const basePixels = await extractBaseDiffusePixels(baseMap);
 
-        const makeMat = (kitVariant) => {
+        const makeMat = (kitVariant, customRgb = null, withPattern = false, patternCode = 0, accentRgb = [255, 255, 255]) => {
           const mat = new THREE.MeshStandardMaterial({
-            map: buildKitDiffuseTexture(baseMap, basePixels, kitVariant),
+            map: buildKitDiffuseTexture(baseMap, basePixels, kitVariant, customRgb),
             normalMap,
             normalScale: new THREE.Vector2(0.85, 0.85),
             roughnessMap: ormMap,
@@ -412,20 +478,28 @@ export function loadGlbPlayerAsset() {
             envMapIntensity: 0.65,
             vertexColors: true,
           });
+          if (withPattern) {
+            attachJerseyPatternShader(mat, patternCode, accentRgb);
+          }
           return mat;
         };
 
+        const redCfg = getKitColor(_pendingTeamKits.red.colorId);
+        const redPat = getKitPattern(_pendingTeamKits.red.patternId);
+        const whiteCfg = getKitColor(_pendingTeamKits.white.colorId);
+        const whitePat = getKitPattern(_pendingTeamKits.white.patternId);
+
         const geometries = {
-          red: buildKitGeometryVariant(baseGeo, 0xffffff),
-          white: buildKitGeometryVariant(baseGeo, 0x2458b8), // royal blue away shorts
+          red: buildKitGeometryVariant(baseGeo, redCfg.shortsHex),
+          white: buildKitGeometryVariant(baseGeo, whiteCfg.shortsHex),
           gk_white: buildKitGeometryVariant(baseGeo, 0x1e242b), // charcoal GK shorts
           gk_red: buildKitGeometryVariant(baseGeo, 0x1e242b),
           ref: buildKitGeometryVariant(baseGeo, 0x16181c), // classic black referee shorts
         };
 
         const materials = {
-          red: makeMat('red'),
-          white: makeMat('white'),
+          red: makeMat('red', redCfg.id === 'red' ? null : redCfg.rgb, true, redPat.code, redCfg.accentRgb),
+          white: makeMat('white', whiteCfg.rgb, true, whitePat.code, whiteCfg.accentRgb),
           gk_white: makeMat('gk_white'),
           gk_red: makeMat('gk_red'),
           ref: makeMat('ref'),
@@ -433,7 +507,7 @@ export function loadGlbPlayerAsset() {
 
         baseGeo.dispose();
 
-        _cachedAsset = { geometries, materials };
+        _cachedAsset = { geometries, materials, baseMap, basePixels };
         resolve(_cachedAsset);
       },
       undefined,
@@ -449,6 +523,47 @@ export function loadGlbPlayerAsset() {
 
 export function getLoadedGlbPlayerAsset() {
   return _cachedAsset;
+}
+
+/**
+ * Dynamically updates a team's ('red' = Home / Tim Kita, 'white' = Away / Tim Lawan)
+ * jersey color, 3D pattern (solid/stripes/hoops/sash), and shorts color in ~15ms.
+ */
+export function updateTeamGlbKit(teamKey, colorId, patternId) {
+  if (teamKey !== 'red' && teamKey !== 'white') return;
+  _pendingTeamKits[teamKey] = { colorId, patternId };
+  if (!_cachedAsset) return;
+
+  const kitColor = getKitColor(colorId);
+  const kitPattern = getKitPattern(patternId);
+  const mat = _cachedAsset.materials[teamKey];
+  const geo = _cachedAsset.geometries[teamKey];
+  if (!mat || !geo) return;
+
+  const prevMap = mat.map;
+  const nextMap = buildKitDiffuseTexture(
+    _cachedAsset.baseMap,
+    _cachedAsset.basePixels,
+    teamKey,
+    kitColor.id === 'red' ? null : kitColor.rgb
+  );
+  mat.map = nextMap;
+  mat.needsUpdate = true;
+  if (prevMap && prevMap !== _cachedAsset.baseMap && prevMap !== nextMap) {
+    prevMap.dispose?.();
+  }
+
+  if (mat.userData.kitUniforms) {
+    mat.userData.kitUniforms.uPatternType.value = kitPattern.code;
+    mat.userData.kitUniforms.uAccentColor.value.setRGB(
+      kitColor.accentRgb[0] / 255,
+      kitColor.accentRgb[1] / 255,
+      kitColor.accentRgb[2] / 255,
+      THREE.SRGBColorSpace
+    );
+  }
+
+  applyShortsVertexTint(geo, kitColor.shortsHex);
 }
 
 /**

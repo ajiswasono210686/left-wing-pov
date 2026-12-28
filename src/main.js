@@ -3,6 +3,8 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { buildEnvironment, PITCH } from './environment.js';
 import { createMatchBallTexture } from './textures.js';
 import { createPlayerRig, createFirstPersonLimbs } from './players.js';
+import { updateTeamGlbKit } from './glbPlayer.js';
+import { KIT_COLORS, KIT_PATTERNS, getKitColor } from './kits.js';
 import { createPostProcessor } from './postprocess.js';
 import { MatchAudio } from './audio.js';
 
@@ -26,7 +28,13 @@ const hudTop = document.getElementById('hud-top');
 const hudBottom = document.getElementById('hud-bottom');
 const scoreRedEl = document.getElementById('score-red');
 const scoreBlueEl = document.getElementById('score-blue');
+const swatchHomeEl = document.getElementById('swatch-home');
+const swatchAwayEl = document.getElementById('swatch-away');
 const clockEl = document.getElementById('match-clock');
+const kitHomeColorsEl = document.getElementById('kit-home-colors');
+const kitHomePatternsEl = document.getElementById('kit-home-patterns');
+const kitAwayColorsEl = document.getElementById('kit-away-colors');
+const kitAwayPatternsEl = document.getElementById('kit-away-patterns');
 
 const btnMenu = document.getElementById('btn-menu');
 const btnTouch = document.getElementById('btn-touch');
@@ -281,6 +289,10 @@ const state = {
   viewMode: 'auto', // 'auto' | 'landscape'
   isRotatedLandscape: false,
   gfxQuality: 'smooth', // 'smooth' | 'high'
+  homeKitColor: 'red',
+  homeKitPattern: 'solid',
+  awayKitColor: 'white',
+  awayKitPattern: 'solid',
   restart: null, // null | { type: 'throwin'|'goalkick'|'corner'|'kickoff', team, x, z, taker, timer }
   nextKickoffTeam: 'red', // 'red' | 'white' (conceding team kicks off after a goal)
 };
@@ -305,6 +317,206 @@ function showBanner(title, sub, duration = 2.0) {
   eventBanner.hidden = false;
   state.bannerTimer = duration;
 }
+
+// --- Team Kit Customizer (Colors, 3D Patterns, POV Jersey Sleeves, Scoreboard Swatches) ---
+const povHandSources = {
+  left: { url: '/pov-hand-left.png', el: povHandLeft, base: null, blobUrl: null },
+  right: { url: '/pov-hand-right.png', el: povHandRight, base: null, blobUrl: null },
+};
+
+async function loadPovHandBase(entry) {
+  if (entry.base) return entry.base;
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  await new Promise((resolve, reject) => {
+    img.onload = resolve;
+    img.onerror = reject;
+    img.src = entry.url;
+  });
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, w, h);
+  const data = new Uint8ClampedArray(ctx.getImageData(0, 0, w, h).data);
+  c.width = 0;
+  c.height = 0;
+  entry.base = { w, h, data };
+  return entry.base;
+}
+
+let povSleeveReqId = 0;
+async function recolorPovHandSleeves(colorId) {
+  const reqId = ++povSleeveReqId;
+  const kitColor = getKitColor(colorId);
+
+  for (const key of ['left', 'right']) {
+    const entry = povHandSources[key];
+    if (!entry.el) continue;
+
+    if (kitColor.id === 'red') {
+      if (entry.blobUrl) {
+        URL.revokeObjectURL(entry.blobUrl);
+        entry.blobUrl = null;
+      }
+      if (entry.el.getAttribute('src') !== entry.url) {
+        entry.el.src = entry.url;
+      }
+      continue;
+    }
+
+    try {
+      const base = await loadPovHandBase(entry);
+      if (reqId !== povSleeveReqId) return;
+      const { w, h, data } = base;
+      const out = new Uint8ClampedArray(data);
+      const yMin = Math.floor(h * 0.56);
+      const [tr0, tg0, tb0] = kitColor.rgb;
+
+      for (let y = yMin; y < h; y++) {
+        const rowOff = y * w * 4;
+        for (let x = 0; x < w; x++) {
+          const i = rowOff + x * 4;
+          const a = out[i + 3];
+          if (a < 16) continue;
+          const r = out[i];
+          const g = out[i + 1];
+          const b = out[i + 2];
+          const maxGB = g > b ? g : b;
+          const redExcess = r - maxGB;
+          const redRatio = r / (maxGB + 12);
+          // Target only the crimson jersey sleeve cuff while keeping skin 100% untouched
+          if (r > 62 && redExcess > 32 && redRatio > 1.46) {
+            const strength = Math.min(1, Math.max(0, (redExcess - 32) / 42));
+            const shade = Math.min(1.12, Math.max(0.24, (r * 0.72 + g * 0.2 + b * 0.08) / 205));
+            const tr = Math.min(255, shade * tr0 + 8);
+            const tg = Math.min(255, shade * tg0 + 8);
+            const tb = Math.min(255, shade * tb0 + 8);
+            out[i] = Math.round(r + (tr - r) * strength);
+            out[i + 1] = Math.round(g + (tg - g) * strength);
+            out[i + 2] = Math.round(b + (tb - b) * strength);
+          }
+        }
+      }
+
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext('2d');
+      ctx.putImageData(new ImageData(out, w, h), 0, 0);
+      const blob = await new Promise((res) => c.toBlob(res, 'image/png'));
+      c.width = 0;
+      c.height = 0;
+      if (!blob || reqId !== povSleeveReqId) return;
+
+      const nextUrl = URL.createObjectURL(blob);
+      if (entry.blobUrl) URL.revokeObjectURL(entry.blobUrl);
+      entry.blobUrl = nextUrl;
+      entry.el.src = nextUrl;
+    } catch {
+      // Fallback safely to original sleeve image
+    }
+  }
+}
+
+function syncKitPickerUI() {
+  const syncGroup = (container, activeVal, attr) => {
+    if (!container) return;
+    container.querySelectorAll(`[data-${attr}]`).forEach((btn) => {
+      const active = btn.getAttribute(`data-${attr}`) === activeVal;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  };
+  syncGroup(kitHomeColorsEl, state.homeKitColor, 'color');
+  syncGroup(kitHomePatternsEl, state.homeKitPattern, 'pattern');
+  syncGroup(kitAwayColorsEl, state.awayKitColor, 'color');
+  syncGroup(kitAwayPatternsEl, state.awayKitPattern, 'pattern');
+}
+
+function applyTeamKit(teamKey, colorId, patternId) {
+  if (teamKey === 'red') {
+    if (colorId === state.awayKitColor) {
+      // Prevent kit clash by automatically switching Away team to a contrasting color
+      const fallbackAway = colorId === 'white' ? 'blue' : 'white';
+      state.awayKitColor = fallbackAway;
+      updateTeamGlbKit('white', state.awayKitColor, state.awayKitPattern);
+      if (swatchAwayEl) swatchAwayEl.style.background = getKitColor(state.awayKitColor).hex;
+    }
+    state.homeKitColor = colorId;
+    state.homeKitPattern = patternId;
+    const cfg = getKitColor(colorId);
+    updateTeamGlbKit('red', colorId, patternId);
+    if (swatchHomeEl) swatchHomeEl.style.background = cfg.hex;
+    povLimbs.setKitColors(cfg.shortsHex, cfg.hex);
+    recolorPovHandSleeves(colorId);
+  } else {
+    if (colorId === state.homeKitColor) {
+      const fallbackHome = colorId === 'red' ? 'blue' : 'red';
+      state.homeKitColor = fallbackHome;
+      const homeCfg = getKitColor(fallbackHome);
+      updateTeamGlbKit('red', state.homeKitColor, state.homeKitPattern);
+      if (swatchHomeEl) swatchHomeEl.style.background = homeCfg.hex;
+      povLimbs.setKitColors(homeCfg.shortsHex, homeCfg.hex);
+      recolorPovHandSleeves(fallbackHome);
+    }
+    state.awayKitColor = colorId;
+    state.awayKitPattern = patternId;
+    const cfg = getKitColor(colorId);
+    updateTeamGlbKit('white', colorId, patternId);
+    if (swatchAwayEl) swatchAwayEl.style.background = cfg.hex;
+  }
+  syncKitPickerUI();
+}
+
+function initKitPickers() {
+  const populateColors = (container, teamKey) => {
+    if (!container) return;
+    container.innerHTML = '';
+    KIT_COLORS.forEach((c) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'kit-dot';
+      btn.style.backgroundColor = c.hex;
+      btn.setAttribute('data-color', c.id);
+      btn.setAttribute('title', c.label);
+      btn.setAttribute('aria-label', `${teamKey === 'red' ? 'Tim Kita' : 'Tim Lawan'} ${c.label}`);
+      btn.addEventListener('click', () => {
+        const pat = teamKey === 'red' ? state.homeKitPattern : state.awayKitPattern;
+        applyTeamKit(teamKey, c.id, pat);
+      });
+      container.appendChild(btn);
+    });
+  };
+
+  const populatePatterns = (container, teamKey) => {
+    if (!container) return;
+    container.innerHTML = '';
+    KIT_PATTERNS.forEach((p) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'kit-pat-btn';
+      btn.textContent = p.label;
+      btn.setAttribute('data-pattern', p.id);
+      btn.addEventListener('click', () => {
+        const col = teamKey === 'red' ? state.homeKitColor : state.awayKitColor;
+        applyTeamKit(teamKey, col, p.id);
+      });
+      container.appendChild(btn);
+    });
+  };
+
+  populateColors(kitHomeColorsEl, 'red');
+  populatePatterns(kitHomePatternsEl, 'red');
+  populateColors(kitAwayColorsEl, 'white');
+  populatePatterns(kitAwayPatternsEl, 'white');
+  applyTeamKit('red', state.homeKitColor, state.homeKitPattern);
+  applyTeamKit('white', state.awayKitColor, state.awayKitPattern);
+}
+
+initKitPickers();
 
 function formatClock(sec) {
   const m = Math.floor(sec / 60);

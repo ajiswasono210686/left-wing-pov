@@ -1762,6 +1762,10 @@ export function createFirstPersonLimbs(scene) {
 
   return {
     root,
+    setKitColors(shortsHex, sockHex) {
+      shortsMat.color.setHex(shortsHex);
+      sockMat.color.set(sockHex);
+    },
     triggerKick() {
       kickAnim = 1.0;
     },

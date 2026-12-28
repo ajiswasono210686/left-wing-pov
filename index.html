@@ -32,7 +32,7 @@
     <header class="hud-top" id="hud-top" hidden>
       <section class="scoreboard" aria-label="Match score and clock">
         <div class="team-chip">
-          <span class="kit-swatch kit-red" aria-hidden="true"></span>
+          <span id="swatch-home" class="kit-swatch kit-red" aria-hidden="true"></span>
           <span class="team-code">RED</span>
           <strong id="score-red" class="score-num">0</strong>
         </div>
@@ -40,7 +40,7 @@
         <div class="team-chip">
           <strong id="score-blue" class="score-num">0</strong>
           <span class="team-code">WHT</span>
-          <span class="kit-swatch kit-white" aria-hidden="true"></span>
+          <span id="swatch-away" class="kit-swatch kit-white" aria-hidden="true"></span>
         </div>
         <time id="match-clock" class="clock" aria-live="off">00:00</time>
       </section>
@@ -105,6 +105,22 @@
         </p>
 
         <div class="settings-list">
+          <div class="kit-row" role="group" aria-label="Kostum tim kita">
+            <div class="kit-row-head">
+              <span class="view-mode-label">Kostum Kita</span>
+              <div id="kit-home-patterns" class="kit-patterns"></div>
+            </div>
+            <div id="kit-home-colors" class="kit-swatches"></div>
+          </div>
+
+          <div class="kit-row" role="group" aria-label="Kostum tim lawan">
+            <div class="kit-row-head">
+              <span class="view-mode-label">Kostum Lawan</span>
+              <div id="kit-away-patterns" class="kit-patterns"></div>
+            </div>
+            <div id="kit-away-colors" class="kit-swatches"></div>
+          </div>
+
           <div class="view-mode-row" role="group" aria-label="Screen orientation mode">
             <span class="view-mode-label">Tampilan Layar</span>
             <div class="view-mode-group">
