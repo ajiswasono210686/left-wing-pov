@@ -442,31 +442,6 @@ function updateShootTackleButton() {
   }
 }
 
-function triggerStandingTackle() {
-  if (player.tackleCooldown > 0 || state.goalFreezeTimer > 0 || state.restart || state.userSetPiece) return;
-  player.tackleCooldown = 0.7;
-  player.tackleTimer = 0.24;
-  player.isSlideTackling = false;
-  player.camShake = 0.06;
-  audio.playFootstep(true);
-  povLimbs.triggerKick();
-
-  if (isBallHeldByGK()) return;
-  const d = getBallDistance();
-  if (d < 2.25 && ball.pos.y < 1.25) {
-    const aim = getAimForward();
-    const horiz = new THREE.Vector3(aim.x, 0, aim.z).normalize();
-    ball.vel.copy(horiz).multiplyScalar(6.5);
-    ball.vel.y = 0.7;
-    ball.carrier = null;
-    ball.lastTouchTeam = 'red';
-    ball.shotCooldown = 0.22;
-    ball.aiTouchLock = 0.38;
-    ball.pendingOffside = null;
-    audio.playKick(0.45);
-  }
-}
-
 function triggerSlideTackle() {
   if (player.tackleCooldown > 0 || state.goalFreezeTimer > 0 || state.restart || state.userSetPiece) return;
   player.tackleCooldown = 1.25;
@@ -606,9 +581,7 @@ function cancelCharge() {
 function releaseCharge(expectedAction = null) {
   if (expectedAction === 'shot' && state.tackleHolding) {
     state.tackleHolding = false;
-    const held = state.tackleHoldTime;
     state.tackleHoldTime = 0;
-    if (held < 0.25) triggerStandingTackle();
     return;
   }
   if (!state.chargeAction) return;
@@ -1744,21 +1717,7 @@ function startRestart(type, team, rawX, rawZ) {
     audio.playWhistle(false);
     showBanner('GOAL KICK', team === 'red' ? 'Red keeper lines up' : 'White keeper lines up', 1.5);
   } else if (type === 'throwin') {
-    // If Red throw-in on the left touchline near player, let user throw it in!
-    const userDist = Math.hypot(player.pos.x - rx, player.pos.z - rz);
-    if (team === 'red' && rx < 0 && userDist < 26) {
-      taker = 'player';
-      player.pos.set(rx - 0.4, 0, rz);
-      player.vel.set(0, 0, 0);
-      ball.pos.set(rx + 0.9, BALL_RADIUS, rz);
-      player.yaw = -Math.PI * 0.5;
-      ball.shotCooldown = 0.15;
-      audio.playWhistle(false);
-      showBanner('LEMPARAN KE DALAM', 'Your throw-in on the left wing', 1.5);
-      // Immediately release into user control so they can pass/cross/throw in!
-      state.restart = null;
-      return;
-    }
+    // AI teammates always take throw-ins (main player stays free on the pitch to receive!)
     let bestD = Infinity;
     teamArr.forEach((p) => {
       if (p.role === 'gk') return;
@@ -1875,19 +1834,65 @@ function startRestart(type, team, rawX, rawZ) {
     state.restart = { type: 'penalty', team: 'white', x: 0, z: 41.5, taker, timer: 1.5 };
     return;
   } else if (type === 'corner') {
+    ball.pos.set(rx, BALL_RADIUS, rz);
+    const boxZ = team === 'red' ? -43.5 : 43.5;
+
+    // Pack attacking & defending players into the penalty box for a real corner battle!
+    const attackers = (team === 'red' ? teammates : opponents).filter((p) => p.role !== 'gk');
+    const defenders = (team === 'red' ? opponents : teammates).filter((p) => p.role !== 'gk');
+    attackers.slice(0, 5).forEach((a, i) => {
+      const lx = (i - 2) * 3.1;
+      const lz = boxZ + (i % 2 === 0 ? -1.8 : 2.0);
+      a.root.position.set(lx, 0, lz);
+      a.root.rotation.y = Math.atan2(rx - lx, rz - lz);
+      a.vx = 0;
+      a.vz = 0;
+    });
+    defenders.slice(0, 5).forEach((d, i) => {
+      const lx = (i - 2) * 3.0 + 0.8;
+      const lz = boxZ + (i % 2 === 0 ? -2.6 : 1.2);
+      d.root.position.set(lx, 0, lz);
+      d.root.rotation.y = Math.atan2(rx - lx, rz - lz);
+      d.vx = 0;
+      d.vz = 0;
+    });
+
+    audio.playWhistle(false);
+
+    // Left corner for RED -> main player (Left Wing) takes the corner directly!
+    if (team === 'red' && rx < 0) {
+      player.pos.set(rx - 0.9, 0, rz - 0.5);
+      player.vel.set(0, 0, 0);
+      player.yaw = Math.atan2(-(0 - rx), -(boxZ - rz));
+      player.pitch = -0.08;
+      ball.shotCooldown = 0.1;
+      state.userSetPiece = { type: 'corner', x: rx, z: rz };
+      state.restart = null;
+      showBanner('TENDANGAN SUDUT', 'Your corner kick from the left', 1.6);
+      return;
+    }
+
+    // Right corner for RED -> position user in the box ready for a header while RW whips it in!
+    if (team === 'red' && rx > 0) {
+      player.pos.set(-3.5, 0, -43.0);
+      player.vel.set(0, 0, 0);
+      player.yaw = Math.atan2(-(rx - player.pos.x), -(rz - player.pos.z));
+      player.pitch = -0.05;
+    }
+
     let bestD = Infinity;
     teamArr.forEach((p) => {
       if (p.role === 'gk') return;
       const d = Math.hypot(p.root.position.x - rx, p.root.position.z - rz);
       if (d < bestD) { bestD = d; taker = p; }
     });
-    ball.pos.set(rx, BALL_RADIUS, rz);
     if (taker) {
       taker.root.position.set(rx + Math.sign(rx) * 0.8, 0, rz + Math.sign(rz) * 0.8);
       taker.root.rotation.y = Math.atan2(-rx, -rz);
     }
-    audio.playWhistle(false);
-    showBanner('CORNER KICK', team === 'red' ? 'Red corner kick' : 'White corner kick', 1.4);
+    showBanner('TENDANGAN SUDUT', team === 'red' ? 'Red corner kick' : 'White corner kick', 1.5);
+    state.restart = { type: 'corner', team, x: rx, z: rz, taker, timer: 1.35 };
+    return;
   }
 
   state.restart = { type, team, x: rx, z: rz, taker, timer: 1.15 };
