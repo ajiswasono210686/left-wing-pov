@@ -619,6 +619,7 @@ function resetPlayPositions(resetScore = false, kickoffTeam = 'red') {
     t.diveTimer = 0;
     t.holdingBall = false;
     t.holdingBallOverhead = false;
+    t.inWall = false;
     t.celebrationMode = 0;
     t.root.rotation.y = Math.PI;
   });
@@ -638,6 +639,7 @@ function resetPlayPositions(resetScore = false, kickoffTeam = 'red') {
     o.diveTimer = 0;
     o.holdingBall = false;
     o.holdingBallOverhead = false;
+    o.inWall = false;
     o.celebrationMode = 0;
     o.root.rotation.y = 0;
   });
@@ -840,6 +842,8 @@ function releaseCharge(expectedAction = null) {
 
   if (state.userSetPiece) {
     state.userSetPiece = null;
+    teammates.forEach((t) => { t.inWall = false; });
+    opponents.forEach((o) => { o.inWall = false; });
   }
 
   if (action === 'shot') triggerShot(power);
@@ -1950,8 +1954,8 @@ function updateBall(dt) {
         env.northGoal.ripple = 1.0;
         audio.playNetSwish();
         audio.playGoalCheer();
-        const celebIdx = 1 + Math.floor(Math.random() * 4);
-        const celebNames = ['', 'Knee Slide', 'Fist Pump', 'Airplane Run', 'Crowd Salute'];
+        const celebIdx = 2 + Math.floor(Math.random() * 3);
+        const celebNames = ['', '', 'Fist Pump', 'Airplane Run', 'Crowd Salute'];
         state.celebrationType = celebIdx;
         state.celebrationTeam = 'red';
         teammates.forEach((t) => { if (t.role !== 'gk') t.celebrationMode = celebIdx; });
@@ -1965,7 +1969,7 @@ function updateBall(dt) {
         env.southGoal.ripple = 1.0;
         audio.playNetSwish();
         audio.playWhistle(true);
-        const celebIdx = 1 + Math.floor(Math.random() * 4);
+        const celebIdx = 2 + Math.floor(Math.random() * 3);
         state.celebrationType = celebIdx;
         state.celebrationTeam = 'white';
         opponents.forEach((o) => { if (o.role !== 'gk') o.celebrationMode = celebIdx; });
@@ -2126,6 +2130,8 @@ function startRestart(type, team, rawX, rawZ) {
       Math.hypot(b.root.position.x - wallCenterX, b.root.position.z - wallCenterZ)
     );
     const wallCount = distGoal < 36 ? 4 : 3;
+    teammates.forEach((t) => { t.inWall = false; });
+    opponents.forEach((o) => { o.inWall = false; });
     for (let i = 0; i < Math.min(wallCount, defenders.length); i++) {
       const offset = (i - (wallCount - 1) / 2) * 0.72;
       const w = defenders[i];
@@ -2133,6 +2139,7 @@ function startRestart(type, team, rawX, rawZ) {
       w.root.rotation.y = Math.atan2(rx - w.root.position.x, rz - w.root.position.z);
       w.vx = 0;
       w.vz = 0;
+      w.inWall = true;
     }
 
     if (team === 'red') {
@@ -2321,6 +2328,8 @@ function updateRestart(dt) {
       const targetX = (Math.random() - 0.5) * 8;
       aiKickBall(taker, targetX, targetZ, 24.5, 8.2, r.x < 0 ? 3.8 : -3.8);
     } else if (r.type === 'freekick' && taker) {
+      teammates.forEach((t) => { t.inWall = false; });
+      opponents.forEach((o) => { o.inWall = false; });
       // White free kick: if within shooting range (< 34m of Red goal), curl a direct shot over the wall!
       const distGoal = Math.hypot(r.x, PITCH.halfL - r.z);
       if (team === 'white' && distGoal < 34) {
@@ -2537,6 +2546,7 @@ function updateAI(dt) {
         } else if (ballSpeed < 19 && Math.random() < 0.74) {
           ball.carrier = t;
           ball.lastTouchTeam = 'red';
+          t.gkCatchStyle = ball.pos.y < 0.75 ? 'scoop' : 'catch';
           ball.vel.set(0, 0, 0);
           t.gkHoldTimer = 1.45;
           audio.playTouch();
@@ -2853,6 +2863,7 @@ function updateAI(dt) {
         } else if (ballSpeed < 20 && Math.random() < 0.74) {
           ball.carrier = o;
           ball.lastTouchTeam = 'white';
+          o.gkCatchStyle = ball.pos.y < 0.75 ? 'scoop' : 'catch';
           ball.vel.set(0, 0, 0);
           o.gkHoldTimer = 1.45;
           audio.playTouch();

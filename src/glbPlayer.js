@@ -7,6 +7,8 @@ const MIXAMO_BASE_URL = '/mixamo/player.fbx';
 const MIXAMO_ANIM_URLS = {
   idle: '/mixamo/idle.fbx',
   gk_idle: '/mixamo/gk_idle.fbx',
+  standing: '/mixamo/standing.fbx',
+  walk: '/mixamo/walk.fbx',
   jog: '/mixamo/jog.fbx',
   run: '/mixamo/run.fbx',
   pass: '/mixamo/pass.fbx',
@@ -14,6 +16,8 @@ const MIXAMO_ANIM_URLS = {
   header: '/mixamo/header.fbx',
   victory: '/mixamo/victory.fbx',
   cheering: '/mixamo/cheering.fbx',
+  gk_catch: '/mixamo/gk_catch.fbx',
+  gk_scoop: '/mixamo/gk_scoop.fbx',
 };
 
 const clamp = THREE.MathUtils.clamp;
@@ -453,16 +457,28 @@ export function createMixamoPlayerInstance(asset, { team, isGK }) {
   const actions = {};
   Object.entries(asset.clips).forEach(([name, clip]) => {
     const act = mixer.clipAction(clip);
-    if (name === 'pass' || name === 'kick' || name === 'header') {
+    if (name === 'pass' || name === 'kick' || name === 'header' || name === 'gk_catch' || name === 'gk_scoop') {
       act.setLoop(THREE.LoopOnce, 1);
       act.clampWhenFinished = true;
     }
     actions[name] = act;
   });
 
+  // Majority Offensive Idle / Standing Idle, only small chance of Soccer Idle
+  const rIdle = Math.random();
+  const preferredIdle = isGK
+    ? 'gk_idle'
+    : team === 'ref'
+      ? 'standing'
+      : rIdle < 0.45
+        ? 'gk_idle'
+        : rIdle < 0.90
+          ? 'standing'
+          : 'idle';
+
   let activeName = null;
   const fadeTo = (name, fadeSec = 0.16, restart = false) => {
-    const next = actions[name] || actions.idle;
+    const next = actions[name] || actions.standing || actions.gk_idle || actions.idle;
     if (!next) return;
     if (activeName === name && !restart) return;
     const prev = activeName ? actions[activeName] : null;
@@ -476,7 +492,7 @@ export function createMixamoPlayerInstance(asset, { team, isGK }) {
   };
 
   // Start immediately in natural idle with random phase offset so players never move in lockstep
-  const initClip = isGK && actions.gk_idle ? 'gk_idle' : 'idle';
+  const initClip = actions[preferredIdle] ? preferredIdle : (actions.standing ? 'standing' : 'idle');
   fadeTo(initClip, 0.01, true);
   if (actions[initClip]) {
     actions[initClip].time = Math.random() * (actions[initClip].getClip().duration || 1);
@@ -489,6 +505,7 @@ export function createMixamoPlayerInstance(asset, { team, isGK }) {
     mixer,
     actions,
     bones,
+    preferredIdle,
     fadeTo,
     getActiveName: () => activeName,
   };

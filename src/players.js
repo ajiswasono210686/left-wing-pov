@@ -1360,7 +1360,14 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
         st.prevHeader = this.headerTimer;
         if (this.headerTimer > 0) this.headerTimer = Math.max(0, this.headerTimer - dt);
 
-        if (this.headerTimer > 0 && mx.actions.header) {
+        const startedHold = Boolean(this.holdingBall) && !st.prevHoldingBall;
+        st.prevHoldingBall = Boolean(this.holdingBall);
+
+        if (this.holdingBall && (mx.actions.gk_catch || mx.actions.gk_scoop)) {
+          const catchName = this.gkCatchStyle === 'scoop' && mx.actions.gk_scoop ? 'gk_scoop' : 'gk_catch';
+          mx.fadeTo(catchName, 0.1, startedHold);
+          if (mx.actions[catchName]) mx.actions[catchName].timeScale = 1.35;
+        } else if (this.headerTimer > 0 && mx.actions.header) {
           mx.fadeTo('header', 0.08, triggeredHeader);
           mx.actions.header.timeScale = 1.65;
         } else if (this.kickTimer > 0 && (mx.actions.kick || mx.actions.pass)) {
@@ -1374,11 +1381,17 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
         } else if (speed >= 4.8 && mx.actions.run) {
           mx.fadeTo('run', 0.16, false);
           mx.actions.run.timeScale = clamp(speed / 6.8, 0.8, 1.38);
-        } else if (speed >= 0.55 && mx.actions.jog) {
+        } else if (speed >= 2.1 && mx.actions.jog) {
           mx.fadeTo('jog', 0.18, false);
-          mx.actions.jog.timeScale = clamp(speed / 3.4, 0.65, 1.35);
+          mx.actions.jog.timeScale = clamp(speed / 3.4, 0.72, 1.32);
+        } else if (speed >= 0.45 && mx.actions.walk) {
+          mx.fadeTo('walk', 0.18, false);
+          mx.actions.walk.timeScale = clamp(speed / 1.5, 0.7, 1.35);
+        } else if (this.inWall && mx.actions.standing) {
+          mx.fadeTo('standing', 0.16, false);
+          mx.actions.standing.timeScale = 1.0;
         } else {
-          const idleName = isGK && mx.actions.gk_idle ? 'gk_idle' : 'idle';
+          const idleName = mx.preferredIdle || (isGK ? 'gk_idle' : 'standing');
           mx.fadeTo(idleName, 0.22, false);
           if (mx.actions[idleName]) mx.actions[idleName].timeScale = 1.0;
         }
@@ -1399,7 +1412,7 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
           neck.rotation.y += rel * 0.45;
         }
 
-        if (this.holdingBall && lArm && rArm && lFore && rFore) {
+        if (this.holdingBall && !(mx.actions.gk_catch || mx.actions.gk_scoop) && lArm && rArm && lFore && rFore) {
           lArm.rotation.set(0.65, 0.25, 0.55);
           rArm.rotation.set(0.65, -0.25, -0.55);
           lFore.rotation.set(0, 1.15, 0);
