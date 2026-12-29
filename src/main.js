@@ -17,7 +17,10 @@ const overlayTitle = document.getElementById('overlay-title');
 const overlayDesc = document.getElementById('overlay-desc');
 const btnStart = document.getElementById('btn-start');
 const btnResume = document.getElementById('btn-resume');
+const btnGuide = document.getElementById('btn-guide');
 const btnOverlayReset = document.getElementById('btn-overlay-reset');
+const guideModal = document.getElementById('guide-modal');
+const btnGuideClose = document.getElementById('btn-guide-close');
 const btnModeAuto = document.getElementById('btn-mode-auto');
 const btnModeLandscape = document.getElementById('btn-mode-landscape');
 const btnFullscreen = document.getElementById('btn-fullscreen');
@@ -1238,8 +1241,27 @@ function requestCanvasPointerLock() {
 }
 
 // --- Event Listeners ---
+function openGuideModal() {
+  if (!guideModal) return;
+  guideModal.hidden = false;
+  btnGuideClose?.focus();
+}
+
+function closeGuideModal() {
+  if (!guideModal || guideModal.hidden) return;
+  guideModal.hidden = true;
+  btnGuide?.focus();
+}
+
 btnStart.addEventListener('click', startMatch);
 btnResume.addEventListener('click', resumeMatch);
+if (btnGuide) btnGuide.addEventListener('click', openGuideModal);
+if (btnGuideClose) btnGuideClose.addEventListener('click', closeGuideModal);
+if (guideModal) {
+  guideModal.addEventListener('click', (e) => {
+    if (e.target === guideModal) closeGuideModal();
+  });
+}
 btnOverlayReset.addEventListener('click', () => {
   resetPlayPositions(true);
   resumeMatch();
@@ -1475,6 +1497,10 @@ window.addEventListener('keydown', (e) => {
   keys.add(e.code);
 
   if (e.code === 'Escape') {
+    if (guideModal && !guideModal.hidden) {
+      closeGuideModal();
+      return;
+    }
     if (state.mode === 'playing') pauseMatch();
     else if (state.mode === 'paused') resumeMatch();
     return;

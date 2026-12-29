@@ -157,10 +157,47 @@
         <div class="overlay-buttons">
           <button type="button" id="btn-start" class="btn-primary">Kick Off</button>
           <button type="button" id="btn-resume" class="btn-primary" hidden>Lanjutkan</button>
+          <button type="button" id="btn-guide" class="btn-secondary">Panduan</button>
           <button type="button" id="btn-overlay-reset" class="btn-secondary" hidden>Reset Kickoff</button>
           <button type="button" id="btn-install-app" class="btn-secondary" hidden>Install App</button>
         </div>
         <p id="status-msg" class="status-msg" role="alert" hidden></p>
+      </div>
+    </section>
+
+    <!-- Controls Guide Modal -->
+    <section id="guide-modal" class="guide-modal" role="dialog" aria-modal="true" aria-labelledby="guide-title" hidden>
+      <div class="guide-card">
+        <div class="guide-head">
+          <h2 id="guide-title" class="guide-title">Panduan Kontrol</h2>
+          <button type="button" id="btn-guide-close" class="guide-close-btn" aria-label="Tutup panduan">Tutup</button>
+        </div>
+        <dl class="guide-list">
+          <div class="guide-item">
+            <dt class="guide-term">Geser Layar (Putar Badan)</dt>
+            <dd class="guide-desc">Geser area lapangan untuk menoleh dan memutar badan ke segala arah. Jika layar dilepas, pandangan otomatis kembali mengarah ke bola.</dd>
+          </div>
+          <div class="guide-item">
+            <dt class="guide-term">Tahan PASS &amp; Swipe Atas</dt>
+            <dd class="guide-desc">Tahan tombol PASS untuk mengatur tenaga umpan datar, lalu lepas. Geser jari ke atas saat menahan hingga muncul PASS ↑ untuk umpan lambung tinggi. Saat tidak membawa bola, tombol berubah menjadi CALL untuk meminta umpan.</dd>
+          </div>
+          <div class="guide-item">
+            <dt class="guide-term">Tahan CROSS &amp; Swipe Atas</dt>
+            <dd class="guide-desc">Tahan tombol CROSS untuk mengisi kekuatan umpan silang mendatar. Geser jari ke atas saat menahan hingga muncul CROSS ↑ untuk umpan silang melambung tinggi ke kotak penalti.</dd>
+          </div>
+          <div class="guide-item">
+            <dt class="guide-term">Tahan TACKLE (Sliding)</dt>
+            <dd class="guide-desc">Saat bola dikuasai lawan atau jauh dari kaki, tombol SHOOT otomatis berubah menjadi TACKLE. Tekan dan tahan tombol TACKLE untuk melakukan sliding tackle.</dd>
+          </div>
+          <div class="guide-item">
+            <dt class="guide-term">Tahan SPRINT (Lari Kencang)</dt>
+            <dd class="guide-desc">Tekan dan tahan tombol SPRINT sambil menggerakkan joystick kiri untuk lari cepat. Lepaskan tombol agar stamina pulih kembali.</dd>
+          </div>
+          <div class="guide-item">
+            <dt class="guide-term">SHOOT &amp; HEAD</dt>
+            <dd class="guide-desc">Tahan SHOOT untuk mengisi tenaga tendangan ke gawang lalu lepas. Tekan HEAD untuk melompat dan menyundul bola udara.</dd>
+          </div>
+        </dl>
       </div>
     </section>
 
