@@ -2528,20 +2528,16 @@ function updateAI(dt) {
   // --- RED TEAMMATES (Active runs, GK catch & punt, long passes, crosses, headers & shooting!) ---
   teammates.forEach((t, idx) => {
     if (t.role === 'gk') {
-      // If Red GK is holding the ball in hands -> cradle tightly against chest, then launch a long goal kick!
+      // If Red GK is holding the ball in hands -> lock cleanly to keeper's actual hands, then launch a long goal kick!
       if (ball.carrier === t && state.goalFreezeTimer <= 0) {
         t.holdingBall = true;
         t.gkHoldTimer = (t.gkHoldTimer || 0) - dt;
         t.vx = THREE.MathUtils.lerp(t.vx, 0, dt * 6);
-        t.vz = THREE.MathUtils.lerp(t.vz, t.root.position.z > 44.5 ? -2.2 : 0, dt * 5);
+        t.vz = THREE.MathUtils.lerp(t.vz, t.root.position.z > 44.5 ? -1.8 : 0, dt * 5);
         t.root.position.z += t.vz * dt;
         t.root.rotation.y = Math.PI;
-        const fy = t.root.rotation.y;
-        ball.pos.set(
-          t.root.position.x + Math.sin(fy) * 0.24,
-          1.08,
-          t.root.position.z + Math.cos(fy) * 0.24
-        );
+        t.updateAnimation(dt, Math.abs(t.vz), ball.pos);
+        t.getHandsWorldPos(ball.pos);
         ball.vel.set(0, 0, 0);
 
         if (t.gkHoldTimer <= 0) {
@@ -2551,20 +2547,38 @@ function updateAI(dt) {
           aiKickBall(t, targetX, targetZ, 29 + Math.random() * 4, 9.6, 0);
           showBanner('GOAL KICK', 'Red keeper launches long', 1.2);
         }
-        t.updateAnimation(dt, Math.abs(t.vz), ball.pos);
         return;
       }
       t.holdingBall = false;
 
-      // Disciplined Red GK: stays anchored near goal line (rarely rushes out), original lateral reflex speed
+      // Disciplined Red GK with anticipatory shot prediction (reacts BEFORE the shot reaches the goal line!)
       const ballSpeed = Math.hypot(ball.vel.x, ball.vel.z);
+      const timeToRedGoal = ball.vel.z > 7 && !ball.carrier ? (t.root.position.z - ball.pos.z) / ball.vel.z : -1;
+      const incomingShot = timeToRedGoal > 0.04 && timeToRedGoal < 1.35;
+      const predX = incomingShot ? ball.pos.x + ball.vel.x * timeToRedGoal : ball.pos.x;
+      const shotOnTarget = incomingShot && Math.abs(predX) <= PITCH.goalWidth * 0.68;
+
       const looseInSixYard =
         ball.pos.z >= 45.5 &&
         Math.abs(ball.pos.x) <= 8.5 &&
         ballSpeed < 10 &&
         (!ball.carrier || ball.carrier.team === 'white') &&
         !isBallHeldByGK();
-      if (looseInSixYard && state.goalFreezeTimer <= 0) {
+
+      if (shotOnTarget && state.goalFreezeTimer <= 0) {
+        // React immediately to predicted impact X!
+        const targetX = THREE.MathUtils.clamp(predX, -3.55, 3.55);
+        const dx = targetX - t.root.position.x;
+        t.vx = THREE.MathUtils.lerp(t.vx, THREE.MathUtils.clamp(dx * 11.5, -10.8, 10.8), dt * 12.0);
+        t.vz = THREE.MathUtils.lerp(t.vz, (t.homeZ - t.root.position.z) * 3.0, dt * 5.0);
+        t.root.position.x += t.vx * dt;
+        t.root.position.z += t.vz * dt;
+        // Pre-trigger diving save right before ball arrives if shot is headed to the corner!
+        if (timeToRedGoal < 0.36 && Math.abs(dx) > 1.05 && t.diveTimer <= 0 && ball.pos.y < 2.8) {
+          t.diveDir = predX > t.root.position.x ? 1 : -1;
+          t.diveTimer = 0.65;
+        }
+      } else if (looseInSixYard && state.goalFreezeTimer <= 0) {
         const rdx = THREE.MathUtils.clamp(ball.pos.x, -7.5, 7.5) - t.root.position.x;
         const rdz = THREE.MathUtils.clamp(ball.pos.z, 46.2, 51.0) - t.root.position.z;
         const rd = Math.hypot(rdx, rdz) || 1;
@@ -2574,25 +2588,25 @@ function updateAI(dt) {
         t.root.position.x += t.vx * dt;
         t.root.position.z += t.vz * dt;
       } else {
-        const targetX = THREE.MathUtils.clamp(ball.pos.x * 0.34, -3.1, 3.1);
+        const targetX = THREE.MathUtils.clamp(ball.pos.x * 0.38, -3.2, 3.2);
         const dx = targetX - t.root.position.x;
-        t.vx = THREE.MathUtils.lerp(t.vx, THREE.MathUtils.clamp(dx * 5.2, -6.4, 6.4), dt * 5.8);
+        t.vx = THREE.MathUtils.lerp(t.vx, THREE.MathUtils.clamp(dx * 6.5, -7.2, 7.2), dt * 7.0);
         t.vz = THREE.MathUtils.lerp(t.vz, (t.homeZ - t.root.position.z) * 2.5, dt * 4.0);
         t.root.position.x += t.vx * dt;
         t.root.position.z += t.vz * dt;
       }
       t.root.rotation.y = Math.atan2(ball.pos.x - t.root.position.x, ball.pos.z - t.root.position.z);
 
-      // Home Red GK ball handling
+      // Home Red GK ball handling (allows save contact while mid-dive!)
       const distToBall = Math.hypot(ball.pos.x - t.root.position.x, ball.pos.z - t.root.position.z);
       const isBackPass = ball.lastTouchTeam === 'red';
       const isHighCross = ball.pos.y >= 1.65 && ball.pos.y <= 3.1;
+      const saveReach = t.diveTimer > 0 ? 2.85 : (isHighCross ? 2.65 : 2.3);
       if (
         ball.aiTouchLock <= 0 &&
         ball.carrier !== t &&
-        distToBall < (isHighCross ? 2.65 : 2.15) &&
+        distToBall < saveReach &&
         ball.pos.y < 3.1 &&
-        t.diveTimer <= 0 &&
         state.goalFreezeTimer <= 0 &&
         (looseInSixYard || ball.vel.z > 2 || ballSpeed < 10)
       ) {
@@ -2865,20 +2879,16 @@ function updateAI(dt) {
   const whiteAttacking = (ball.carrier && ball.carrier.team === 'white') || ball.lastTouchTeam === 'white';
   opponents.forEach((o, idx) => {
     if (o.role === 'gk') {
-      // If White GK caught & is holding the ball -> cradle tightly against chest, then launch a long goal kick!
+      // If White GK caught & is holding the ball -> lock cleanly to keeper's actual hands, then launch a long goal kick!
       if (ball.carrier === o && state.goalFreezeTimer <= 0) {
         o.holdingBall = true;
         o.gkHoldTimer = (o.gkHoldTimer || 0) - dt;
         o.vx = THREE.MathUtils.lerp(o.vx, 0, dt * 6);
-        o.vz = THREE.MathUtils.lerp(o.vz, o.root.position.z < -44.5 ? 2.2 : 0, dt * 5);
+        o.vz = THREE.MathUtils.lerp(o.vz, o.root.position.z < -44.5 ? 1.8 : 0, dt * 5);
         o.root.position.z += o.vz * dt;
         o.root.rotation.y = 0;
-        const fy = o.root.rotation.y;
-        ball.pos.set(
-          o.root.position.x + Math.sin(fy) * 0.24,
-          1.08,
-          o.root.position.z + Math.cos(fy) * 0.24
-        );
+        o.updateAnimation(dt, Math.abs(o.vz), ball.pos);
+        o.getHandsWorldPos(ball.pos);
         ball.vel.set(0, 0, 0);
 
         if (o.gkHoldTimer <= 0) {
@@ -2888,20 +2898,38 @@ function updateAI(dt) {
           aiKickBall(o, targetX, targetZ, 29 + Math.random() * 4, 9.6, 0);
           showBanner('GOAL KICK', 'White keeper launches long', 1.2);
         }
-        o.updateAnimation(dt, Math.abs(o.vz), ball.pos);
         return;
       }
       o.holdingBall = false;
 
-      // Disciplined White GK: stays anchored near goal line (rarely rushes out), original lateral reflex speed
+      // Disciplined White GK with anticipatory shot prediction (reacts BEFORE the shot reaches the goal line!)
       const ballSpeed = Math.hypot(ball.vel.x, ball.vel.z);
+      const timeToWhiteGoal = ball.vel.z < -7 && !ball.carrier ? (o.root.position.z - ball.pos.z) / ball.vel.z : -1;
+      const incomingShot = timeToWhiteGoal > 0.04 && timeToWhiteGoal < 1.35;
+      const predX = incomingShot ? ball.pos.x + ball.vel.x * timeToWhiteGoal : ball.pos.x;
+      const shotOnTarget = incomingShot && Math.abs(predX) <= PITCH.goalWidth * 0.68;
+
       const looseInSixYard =
         ball.pos.z <= -45.5 &&
         Math.abs(ball.pos.x) <= 8.5 &&
         ballSpeed < 10 &&
         (!ball.carrier || ball.carrier.team === 'red' || ball.carrier === 'player') &&
         !isBallHeldByGK();
-      if (looseInSixYard && state.goalFreezeTimer <= 0) {
+
+      if (shotOnTarget && state.goalFreezeTimer <= 0) {
+        // React immediately to predicted impact X!
+        const targetX = THREE.MathUtils.clamp(predX, -3.55, 3.55);
+        const dx = targetX - o.root.position.x;
+        o.vx = THREE.MathUtils.lerp(o.vx, THREE.MathUtils.clamp(dx * 11.5, -10.8, 10.8), dt * 12.0);
+        o.vz = THREE.MathUtils.lerp(o.vz, (o.homeZ - o.root.position.z) * 3.0, dt * 5.0);
+        o.root.position.x += o.vx * dt;
+        o.root.position.z += o.vz * dt;
+        // Pre-trigger diving save right before ball arrives if shot is headed to the corner!
+        if (timeToWhiteGoal < 0.36 && Math.abs(dx) > 1.05 && o.diveTimer <= 0 && ball.pos.y < 2.8) {
+          o.diveDir = predX > o.root.position.x ? -1 : 1;
+          o.diveTimer = 0.65;
+        }
+      } else if (looseInSixYard && state.goalFreezeTimer <= 0) {
         const rdx = THREE.MathUtils.clamp(ball.pos.x, -7.5, 7.5) - o.root.position.x;
         const rdz = THREE.MathUtils.clamp(ball.pos.z, -51.0, -46.2) - o.root.position.z;
         const rd = Math.hypot(rdx, rdz) || 1;
@@ -2911,25 +2939,25 @@ function updateAI(dt) {
         o.root.position.x += o.vx * dt;
         o.root.position.z += o.vz * dt;
       } else {
-        const targetX = THREE.MathUtils.clamp(ball.pos.x * 0.34, -3.2, 3.2);
+        const targetX = THREE.MathUtils.clamp(ball.pos.x * 0.38, -3.2, 3.2);
         const dx = targetX - o.root.position.x;
-        o.vx = THREE.MathUtils.lerp(o.vx, THREE.MathUtils.clamp(dx * 5.6, -6.8, 6.8), dt * 6.2);
+        o.vx = THREE.MathUtils.lerp(o.vx, THREE.MathUtils.clamp(dx * 6.5, -7.2, 7.2), dt * 7.0);
         o.vz = THREE.MathUtils.lerp(o.vz, (o.homeZ - o.root.position.z) * 2.5, dt * 4.0);
         o.root.position.x += o.vx * dt;
         o.root.position.z += o.vz * dt;
       }
       o.root.rotation.y = Math.atan2(ball.pos.x - o.root.position.x, ball.pos.z - o.root.position.z);
 
-      // Away White GK ball handling
+      // Away White GK ball handling (allows save contact while mid-dive!)
       const distToBall = Math.hypot(ball.pos.x - o.root.position.x, ball.pos.z - o.root.position.z);
       const isBackPass = ball.lastTouchTeam === 'white';
       const isHighCross = ball.pos.y >= 1.65 && ball.pos.y <= 3.1;
+      const saveReach = o.diveTimer > 0 ? 2.85 : (isHighCross ? 2.7 : 2.3);
       if (
         ball.aiTouchLock <= 0 &&
         ball.carrier !== o &&
-        distToBall < (isHighCross ? 2.7 : 2.2) &&
+        distToBall < saveReach &&
         ball.pos.y < 3.1 &&
-        o.diveTimer <= 0 &&
         state.goalFreezeTimer <= 0 &&
         (looseInSixYard || ball.vel.z < -2 || ballSpeed < 10)
       ) {

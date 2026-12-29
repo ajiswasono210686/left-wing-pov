@@ -1288,6 +1288,35 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
     diveDir: 0,
     passHoldTimer: 0,
 
+    getHandsWorldPos(outVec) {
+      if (active.isMixamo && active.mixamo) {
+        const b = active.mixamo.bones;
+        const lh = b.mixamorigLeftHand;
+        const rh = b.mixamorigRightHand;
+        if (lh && rh) {
+          this.root.updateMatrixWorld(true);
+          const pL = new THREE.Vector3();
+          const pR = new THREE.Vector3();
+          lh.getWorldPosition(pL);
+          rh.getWorldPosition(pR);
+          outVec.copy(pL).add(pR).multiplyScalar(0.5);
+          // Offset slightly forward along keeper facing so ball rests cleanly in palms (never clips chest/back)
+          const fy = this.root.rotation.y;
+          outVec.x += Math.sin(fy) * 0.14;
+          outVec.z += Math.cos(fy) * 0.14;
+          outVec.y = Math.max(0.18, outVec.y);
+          return true;
+        }
+      }
+      const fy = this.root.rotation.y;
+      outVec.set(
+        this.root.position.x + Math.sin(fy) * 0.42,
+        1.08,
+        this.root.position.z + Math.cos(fy) * 0.42
+      );
+      return false;
+    },
+
     updateAnimation(rawDt, _speedHint, ballWorldPos = null) {
       const a = active;
       const dt = clamp(rawDt, 1e-4, 0.05);
