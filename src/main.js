@@ -733,6 +733,7 @@ function triggerSlidingFoul(offendingTeam, fx, fz) {
   const awardedTeam = offendingTeam === 'red' ? 'white' : 'red';
   if (referee) referee.refSignalTimer = 2.0;
   audio.playWhistle(true);
+  audio.playCrowdBoo();
 
   // Check if the foul happened inside the offending team's own penalty box -> PENALTY!
   const inWhiteBox = offendingTeam === 'white' && fz <= -36.0 && Math.abs(fx) <= 20.16;
@@ -783,6 +784,7 @@ function triggerOffsideCall() {
   const awardedTeam = off.team === 'red' ? 'white' : 'red';
   if (referee) referee.refSignalTimer = 1.9;
   audio.playWhistle(true);
+  audio.playCrowdBoo();
   showBanner('OFFSIDE', awardedTeam === 'red' ? 'White offside - Red free kick' : 'Red offside - White free kick', 1.7);
   startRestart('freekick', awardedTeam, off.x, off.z);
   return true;
@@ -1106,6 +1108,7 @@ function applyVenue(venue) {
   const isStadium = venue === 'stadium';
   state.venue = isStadium ? 'stadium' : 'city';
   env.setVenue(state.venue);
+  audio.setVenue(state.venue);
   if (btnVenueCity && btnVenueStadium) {
     btnVenueCity.classList.toggle('is-active', !isStadium);
     btnVenueCity.setAttribute('aria-pressed', String(!isStadium));
@@ -1178,6 +1181,7 @@ function syncOnScreenControls() {
 // --- UI Mode Management ---
 function startMatch() {
   audio.init();
+  audio.setVenue(state.venue);
   state.mode = 'playing';
   overlay.hidden = true;
   hudTop.hidden = false;
@@ -2021,6 +2025,7 @@ function updateBall(dt) {
         env.southGoal.ripple = 1.0;
         audio.playNetSwish();
         audio.playWhistle(true);
+        audio.playConcedeGroan();
         const celebIdx = 2 + Math.floor(Math.random() * 3);
         state.celebrationType = celebIdx;
         state.celebrationTeam = 'white';
@@ -2480,6 +2485,7 @@ function aiHeadBall(headerRig, targetX, targetZ, speed, loft = 1.4, spinY = 0) {
   ball.shotCooldown = 0.28;
   ball.lastTouchTeam = headerRig.team;
   headerRig.headerTimer = 0.54;
+  headerRig.useScissorKick = ball.pos.y >= 1.2 && ball.pos.y <= 2.15 && Math.random() < 0.35;
   headerRig.passHoldTimer = 0;
   headerRig.root.rotation.y = Math.atan2(dx, dz);
   audio.playHeader(Math.min(0.95, speed / 22));
@@ -2628,6 +2634,7 @@ function updateAI(dt) {
           ball.carrier = null;
           ball.aiTouchLock = 0.3;
           audio.playKick(0.6);
+          audio.playCrowdSave();
           showBanner('KEEPER SAVE', 'Red keeper denies WHT', 1.2);
         }
       }
@@ -2964,6 +2971,7 @@ function updateAI(dt) {
           ball.carrier = null;
           ball.aiTouchLock = 0.3;
           audio.playKick(0.65);
+          audio.playCrowdSave();
           showBanner('SAVED', 'Keeper got a hand to it', 1.3);
         }
       }
@@ -3429,6 +3437,13 @@ function animate(nowMs = performance.now()) {
     if (state.bannerTimer <= 0) {
       eventBanner.hidden = true;
     }
+  }
+
+  if (state.mode === 'playing' && state.venue === 'stadium') {
+    const boxDanger = Math.max(0, (Math.abs(ball.pos.z) - 24) / 28);
+    const speedEnergy = Math.min(1, Math.hypot(ball.vel.x, ball.vel.z) / 34) * 0.35;
+    const goalBoost = state.goalFreezeTimer > 0 ? 1.0 : 0.0;
+    audio.setCrowdExcitement(Math.min(1, Math.max(goalBoost, boxDanger * 0.78 + speedEnergy)));
   }
 
   updateCamera(elapsed, dt);

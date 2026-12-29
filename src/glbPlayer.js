@@ -7,17 +7,26 @@ const MIXAMO_BASE_URL = '/mixamo/player.fbx';
 const MIXAMO_ANIM_URLS = {
   idle: '/mixamo/idle.fbx',
   gk_idle: '/mixamo/gk_idle.fbx',
+  gk_ready: '/mixamo/gk_ready.fbx',
   standing: '/mixamo/standing.fbx',
   walk: '/mixamo/walk.fbx',
   jog: '/mixamo/jog.fbx',
   run: '/mixamo/run.fbx',
   pass: '/mixamo/pass.fbx',
   kick: '/mixamo/kick.fbx',
+  scissor_kick: '/mixamo/scissor_kick.fbx',
   header: '/mixamo/header.fbx',
+  tackle: '/mixamo/tackle.fbx',
+  throw_in: '/mixamo/throw_in.fbx',
   victory: '/mixamo/victory.fbx',
   cheering: '/mixamo/cheering.fbx',
   gk_catch: '/mixamo/gk_catch.fbx',
   gk_scoop: '/mixamo/gk_scoop.fbx',
+  gk_dive_l: '/mixamo/gk_dive_l.fbx',
+  gk_dive_r: '/mixamo/gk_dive_r.fbx',
+  gk_block: '/mixamo/gk_block.fbx',
+  gk_sidestep: '/mixamo/gk_sidestep.fbx',
+  gk_place: '/mixamo/gk_place.fbx',
 };
 
 const clamp = THREE.MathUtils.clamp;
@@ -675,19 +684,23 @@ export function createMixamoPlayerInstance(asset, { team, isGK, number = 0 }) {
 
   const mixer = new THREE.AnimationMixer(container);
   const actions = {};
+  const ONCE_CLIPS = new Set([
+    'pass', 'kick', 'scissor_kick', 'header', 'tackle', 'throw_in',
+    'gk_catch', 'gk_scoop', 'gk_dive_l', 'gk_dive_r', 'gk_block', 'gk_place',
+  ]);
   Object.entries(asset.clips).forEach(([name, clip]) => {
     const act = mixer.clipAction(clip);
-    if (name === 'pass' || name === 'kick' || name === 'header' || name === 'gk_catch' || name === 'gk_scoop') {
+    if (ONCE_CLIPS.has(name)) {
       act.setLoop(THREE.LoopOnce, 1);
       act.clampWhenFinished = true;
     }
     actions[name] = act;
   });
 
-  // Majority Offensive Idle / Standing Idle, only small chance of Soccer Idle
+  // Real Goalkeeper Idle for GKs; Offensive/Standing Idle majority for outfielders
   const rIdle = Math.random();
   const preferredIdle = isGK
-    ? 'gk_idle'
+    ? (actions.gk_ready ? 'gk_ready' : 'gk_idle')
     : team === 'ref'
       ? 'standing'
       : rIdle < 0.45

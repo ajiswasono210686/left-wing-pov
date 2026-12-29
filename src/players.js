@@ -1360,16 +1360,50 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
         st.prevHeader = this.headerTimer;
         if (this.headerTimer > 0) this.headerTimer = Math.max(0, this.headerTimer - dt);
 
+        const triggeredDive = this.diveTimer > (st.prevDive || 0) + 0.01;
+        st.prevDive = this.diveTimer;
+
+        const triggeredTackle = this.tackleTimer > (st.prevTackle || 0) + 0.01;
+        st.prevTackle = this.tackleTimer;
+
+        const triggeredJump = this.gkJumpTimer > (st.prevGkJump || 0) + 0.01;
+        st.prevGkJump = this.gkJumpTimer;
+
         const startedHold = Boolean(this.holdingBall) && !st.prevHoldingBall;
         st.prevHoldingBall = Boolean(this.holdingBall);
 
-        if (this.holdingBall && (mx.actions.gk_catch || mx.actions.gk_scoop)) {
+        const startedThrow = Boolean(this.holdingBallOverhead) && !st.prevThrowIn;
+        st.prevThrowIn = Boolean(this.holdingBallOverhead);
+
+        const useMixamoDive = this.diveTimer > 0 && (mx.actions.gk_dive_l || mx.actions.gk_dive_r);
+        const useMixamoTackle = this.tackleTimer > 0 && Boolean(mx.actions.tackle);
+        const useMixamoBlock = this.gkJumpTimer > 0 && Boolean(mx.actions.gk_block);
+        const useMixamoThrow = Boolean(this.holdingBallOverhead) && Boolean(mx.actions.throw_in);
+
+        if (useMixamoDive) {
+          const diveName = this.diveDir < 0
+            ? (mx.actions.gk_dive_l ? 'gk_dive_l' : 'gk_dive_r')
+            : (mx.actions.gk_dive_r ? 'gk_dive_r' : 'gk_dive_l');
+          mx.fadeTo(diveName, 0.08, triggeredDive);
+          mx.actions[diveName].timeScale = 1.45;
+        } else if (useMixamoBlock) {
+          mx.fadeTo('gk_block', 0.1, triggeredJump);
+          mx.actions.gk_block.timeScale = 1.35;
+        } else if (useMixamoTackle) {
+          mx.fadeTo('tackle', 0.08, triggeredTackle);
+          mx.actions.tackle.timeScale = 1.45;
+        } else if (useMixamoThrow) {
+          mx.fadeTo('throw_in', 0.12, startedThrow);
+          mx.actions.throw_in.timeScale = 1.15;
+        } else if (this.holdingBall && (mx.actions.gk_catch || mx.actions.gk_scoop)) {
           const catchName = this.gkCatchStyle === 'scoop' && mx.actions.gk_scoop ? 'gk_scoop' : 'gk_catch';
           mx.fadeTo(catchName, 0.14, startedHold);
           if (mx.actions[catchName]) mx.actions[catchName].timeScale = 1.2;
-        } else if (this.headerTimer > 0 && mx.actions.header) {
-          mx.fadeTo('header', 0.12, triggeredHeader);
-          mx.actions.header.timeScale = 1.4;
+        } else if (this.headerTimer > 0 && (mx.actions.header || mx.actions.scissor_kick)) {
+          const useScissor = Boolean(this.useScissorKick && mx.actions.scissor_kick);
+          const airName = useScissor ? 'scissor_kick' : 'header';
+          mx.fadeTo(airName, 0.12, triggeredHeader);
+          mx.actions[airName].timeScale = useScissor ? 1.35 : 1.4;
         } else if (this.kickTimer > 0 && (mx.actions.kick || mx.actions.pass)) {
           const kName = speed > 3.2 && mx.actions.kick ? 'kick' : 'pass';
           mx.fadeTo(kName, 0.14, triggeredKick);
@@ -1378,6 +1412,9 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
           const cName = (this.celebrationMode % 2 === 1 && mx.actions.victory) ? 'victory' : 'cheering';
           mx.fadeTo(cName, 0.25, false);
           mx.actions[cName].timeScale = 1.0;
+        } else if (isGK && Math.abs(side) > 0.55 && speed < 5.0 && mx.actions.gk_sidestep) {
+          mx.fadeTo('gk_sidestep', 0.16, false);
+          mx.actions.gk_sidestep.timeScale = clamp(speed / 2.2, 0.75, 1.45);
         } else {
           // Smooth locomotion state machine with hysteresis so stride never flickers between walk/jog/run
           const cur = mx.getActiveName();
@@ -1398,7 +1435,7 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
             mx.fadeTo('standing', 0.24, false);
             mx.actions.standing.timeScale = 1.0;
           } else {
-            const idleName = mx.preferredIdle || (isGK ? 'gk_idle' : 'standing');
+            const idleName = mx.preferredIdle || (isGK ? 'gk_ready' : 'standing');
             mx.fadeTo(idleName, 0.30, false);
             if (mx.actions[idleName]) mx.actions[idleName].timeScale = 1.0;
           }
@@ -1417,7 +1454,7 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
         const spine1 = b.mixamorigSpine1;
 
         // Smooth ball tracking across neck + head so players look naturally toward the ball
-        if (ballWorldPos) {
+        if (ballWorldPos && !useMixamoDive && !useMixamoTackle) {
           const toBall = Math.atan2(ballWorldPos.x - p.x, ballWorldPos.z - p.z);
           const rel = clamp(wrapAngle(toBall - st.yaw), -0.9, 0.9);
           st.headLook = lerp(st.headLook || 0, rel, Math.min(1, dt * 7));
@@ -1425,7 +1462,7 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
           if (headBone) headBone.rotation.y += st.headLook * 0.34;
         }
         // Subtle torso twist into turns so directional changes feel fluid, not rigid
-        if (spine1) {
+        if (spine1 && !useMixamoDive && !useMixamoTackle) {
           const twist = clamp(st.yawRate * 0.08, -0.22, 0.22);
           spine1.rotation.y += twist;
         }
@@ -1435,7 +1472,7 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
           rArm.rotation.set(0.65, -0.25, -0.55);
           lFore.rotation.set(0, 1.15, 0);
           rFore.rotation.set(0, -1.15, 0);
-        } else if (this.holdingBallOverhead && lArm && rArm && lFore && rFore) {
+        } else if (this.holdingBallOverhead && !useMixamoThrow && lArm && rArm && lFore && rFore) {
           lArm.rotation.set(-0.35, 0, -1.35);
           rArm.rotation.set(-0.35, 0, 1.35);
           lFore.rotation.set(0, 0.45, 0);
@@ -1451,8 +1488,8 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
         if (this.gkJumpTimer > 0) {
           this.gkJumpTimer = Math.max(0, this.gkJumpTimer - dt);
           const arc = Math.sin(clamp(1 - this.gkJumpTimer / 0.58, 0, 1) * Math.PI);
-          body.position.y = arc * 0.68;
-          if (lArm && rArm) {
+          body.position.y = arc * (useMixamoBlock ? 0.35 : 0.68);
+          if (!useMixamoBlock && lArm && rArm) {
             lArm.rotation.set(0, 0, -1.4 * arc);
             rArm.rotation.set(0, 0, 1.4 * arc);
           }
@@ -1462,21 +1499,30 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
         if (this.diveTimer > 0) {
           this.diveTimer = Math.max(0, this.diveTimer - dt);
           const amt = Math.sin((1 - this.diveTimer / 0.65) * Math.PI);
-          body.rotation.z = this.diveDir * 1.35 * amt;
-          body.position.x = -this.diveDir * 0.85 * amt;
-          body.position.y = 0.25 * amt;
-          if (lArm && rArm) {
-            lArm.rotation.set(0, 0, -1.35 * amt);
-            rArm.rotation.set(0, 0, 1.35 * amt);
+          if (useMixamoDive) {
+            // Let the real Mixamo diving save clip animate the body; only shift laterally toward the shot
+            body.rotation.z = lerp(body.rotation.z, 0, Math.min(1, dt * 10));
+            body.position.x = -this.diveDir * 0.72 * amt;
+            body.position.y = 0.08 * amt;
+          } else {
+            body.rotation.z = this.diveDir * 1.35 * amt;
+            body.position.x = -this.diveDir * 0.85 * amt;
+            body.position.y = 0.25 * amt;
+            if (lArm && rArm) {
+              lArm.rotation.set(0, 0, -1.35 * amt);
+              rArm.rotation.set(0, 0, 1.35 * amt);
+            }
           }
           return;
         }
 
         if (this.tackleTimer > 0) {
           this.tackleTimer = Math.max(0, this.tackleTimer - dt);
-          const tt = Math.sin((this.tackleTimer / 0.52) * Math.PI);
-          body.rotation.x = -0.78 * tt;
-          body.position.y = -0.35 * tt;
+          if (!useMixamoTackle) {
+            const tt = Math.sin((this.tackleTimer / 0.52) * Math.PI);
+            body.rotation.x = -0.78 * tt;
+            body.position.y = -0.35 * tt;
+          }
           return;
         }
 

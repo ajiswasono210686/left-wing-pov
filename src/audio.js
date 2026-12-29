@@ -3,9 +3,15 @@ export class MatchAudio {
   constructor() {
     this.ctx = null;
     this.enabled = true;
+    this.venue = 'city'; // 'city' | 'stadium'
     this.ambienceGain = null;
+    this.crowdGain = null;
+    this.crowdFilterLow = null;
+    this.crowdFilterMid = null;
+    this.crowdLfoGain = null;
     this.masterGain = null;
     this.started = false;
+    this.crowdExcitement = 0; // 0..1 dynamic intensity
   }
 
   init() {
@@ -24,9 +30,39 @@ export class MatchAudio {
       this.masterGain.gain.value = this.enabled ? 0.65 : 0;
       this.masterGain.connect(this.ctx.destination);
       this.startAmbience();
+      this.startStadiumCrowd();
       this.started = true;
     } catch {
       this.ctx = null;
+    }
+  }
+
+  setVenue(venue) {
+    this.venue = venue === 'stadium' ? 'stadium' : 'city';
+    if (!this.ctx || !this.crowdGain) return;
+    const t = this.ctx.currentTime;
+    const isStad = this.venue === 'stadium';
+    this.crowdGain.gain.setTargetAtTime(isStad ? 0.14 : 0.0, t, 0.35);
+    if (this.ambienceGain) {
+      this.ambienceGain.gain.setTargetAtTime(isStad ? 0.04 : 0.09, t, 0.35);
+    }
+  }
+
+  /**
+   * Smoothly modulates continuous stadium crowd energy (0 = midfield calm, 1 = intense box attack).
+   */
+  setCrowdExcitement(level) {
+    this.crowdExcitement = Math.max(0, Math.min(1, level));
+    if (!this.ctx || !this.crowdGain || this.venue !== 'stadium') return;
+    const t = this.ctx.currentTime;
+    const e = this.crowdExcitement;
+    const targetVol = 0.12 + e * 0.22;
+    this.crowdGain.gain.setTargetAtTime(targetVol, t, 0.28);
+    if (this.crowdFilterMid) {
+      this.crowdFilterMid.frequency.setTargetAtTime(620 + e * 540, t, 0.25);
+    }
+    if (this.crowdFilterLow) {
+      this.crowdFilterLow.frequency.setTargetAtTime(240 + e * 140, t, 0.25);
     }
   }
 
@@ -63,12 +99,114 @@ export class MatchAudio {
     filter.frequency.value = 340;
 
     this.ambienceGain = this.ctx.createGain();
-    this.ambienceGain.gain.value = 0.09;
+    this.ambienceGain.gain.value = this.venue === 'stadium' ? 0.04 : 0.09;
 
     noise.connect(filter);
     filter.connect(this.ambienceGain);
     this.ambienceGain.connect(this.masterGain);
     noise.start();
+  }
+
+  startStadiumCrowd() {
+    if (!this.ctx) return;
+    // Pink-ish warm stadium crowd bed (4s seamless loop)
+    const sr = this.ctx.sampleRate;
+    const len = sr * 4;
+    const buf = this.ctx.createBuffer(1, len, sr);
+    const data = buf.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.99886 * b0 + white * 0.0555179;
+      b1 = 0.99332 * b1 + white * 0.0750759;
+      b2 = 0.96900 * b2 + white * 0.1538520;
+      b3 = 0.86650 * b3 + white * 0.3104856;
+      b4 = 0.55000 * b4 + white * 0.5329522;
+      b5 = -0.7616 * b5 - white * 0.0168980;
+      data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.09;
+      b6 = white * 0.115926;
+    }
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+
+    // Two vocal-formant filters give a realistic human crowd murmur instead of harsh static
+    const lowBand = this.ctx.createBiquadFilter();
+    lowBand.type = 'bandpass';
+    lowBand.frequency.value = 260;
+    lowBand.Q.value = 1.1;
+
+    const midBand = this.ctx.createBiquadFilter();
+    midBand.type = 'bandpass';
+    midBand.frequency.value = 680;
+    midBand.Q.value = 1.4;
+
+    const mix = this.ctx.createGain();
+    mix.gain.value = 0.85;
+
+    // Gentle organic breathing / chant swell LFO (0.28 Hz)
+    const lfo = this.ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.value = 0.28;
+    const lfoGain = this.ctx.createGain();
+    lfoGain.gain.value = 0.14;
+    lfo.connect(lfoGain);
+    lfoGain.connect(mix.gain);
+    lfo.start();
+
+    this.crowdGain = this.ctx.createGain();
+    this.crowdGain.gain.value = this.venue === 'stadium' ? 0.14 : 0.0;
+    this.crowdFilterLow = lowBand;
+    this.crowdFilterMid = midBand;
+    this.crowdLfoGain = lfoGain;
+
+    src.connect(lowBand);
+    src.connect(midBand);
+    lowBand.connect(mix);
+    midBand.connect(mix);
+    mix.connect(this.crowdGain);
+    this.crowdGain.connect(this.masterGain);
+    src.start();
+  }
+
+  /**
+   * Sculpted crowd vocal swell helper (roar, ooh, applause, groan, boo).
+   */
+  _crowdSwell({ dur = 1.6, startFreq = 500, peakFreq = 1100, endFreq = 450, vol = 0.3, q = 1.4, attack = 0.12 }) {
+    if (!this.ctx || !this.enabled) return;
+    const t = this.ctx.currentTime;
+    const len = Math.max(1, Math.floor(this.ctx.sampleRate * dur));
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      const w = Math.random() * 2 - 1;
+      last = (last + 0.14 * w) / 1.14;
+      data[i] = last * 2.4;
+    }
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = q;
+    filter.frequency.setValueAtTime(startFreq, t);
+    filter.frequency.exponentialRampToValueAtTime(peakFreq, t + attack + dur * 0.2);
+    filter.frequency.exponentialRampToValueAtTime(endFreq, t + dur);
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(vol, t + attack);
+    gain.gain.setValueAtTime(vol * 0.85, t + dur * 0.55);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(t);
+    src.stop(t + dur + 0.03);
   }
 
   playKick(power = 0.7) {
@@ -166,6 +304,7 @@ export class MatchAudio {
     gain.connect(this.masterGain);
     osc.start(t);
     osc.stop(t + 0.38);
+    this.playCrowdNearMiss();
   }
 
   playWhistle(long = false) {
@@ -202,9 +341,86 @@ export class MatchAudio {
 
   playGoalCheer() {
     if (!this.ctx || !this.enabled) return;
-    // Brief warm outdoor cheer burst from teammates on the pitch
-    this._noiseBurst(1.1, 720, 0.22, 'bandpass');
+    const isStad = this.venue === 'stadium';
+    // Explosive multi-layer stadium roar when Home scores!
+    this._crowdSwell({
+      dur: isStad ? 3.2 : 1.3,
+      startFreq: 420,
+      peakFreq: isStad ? 1320 : 880,
+      endFreq: 520,
+      vol: isStad ? 0.46 : 0.22,
+      q: 0.9,
+      attack: 0.14,
+    });
+    if (isStad) {
+      // High-energy upper-tier cheer + applause shimmer
+      this._crowdSwell({
+        dur: 2.8,
+        startFreq: 1100,
+        peakFreq: 2150,
+        endFreq: 950,
+        vol: 0.22,
+        q: 1.2,
+        attack: 0.22,
+      });
+    }
     this.playWhistle(true);
+  }
+
+  playConcedeGroan() {
+    if (!this.ctx || !this.enabled || this.venue !== 'stadium') return;
+    // Disappointed low descending groan from home stands + distant away celebration
+    this._crowdSwell({
+      dur: 2.1,
+      startFreq: 560,
+      peakFreq: 420,
+      endFreq: 210,
+      vol: 0.30,
+      q: 1.8,
+      attack: 0.16,
+    });
+  }
+
+  playCrowdNearMiss() {
+    if (!this.ctx || !this.enabled || this.venue !== 'stadium') return;
+    // Collective "OOOOH!" gasp on crossbar/post hit or dramatic save
+    this._crowdSwell({
+      dur: 1.45,
+      startFreq: 480,
+      peakFreq: 760,
+      endFreq: 310,
+      vol: 0.32,
+      q: 2.1,
+      attack: 0.1,
+    });
+  }
+
+  playCrowdSave() {
+    if (!this.ctx || !this.enabled || this.venue !== 'stadium') return;
+    // Short gasp followed by appreciative applause burst
+    this._crowdSwell({
+      dur: 1.35,
+      startFreq: 540,
+      peakFreq: 980,
+      endFreq: 480,
+      vol: 0.26,
+      q: 1.6,
+      attack: 0.08,
+    });
+  }
+
+  playCrowdBoo() {
+    if (!this.ctx || !this.enabled || this.venue !== 'stadium') return;
+    // Brief low-mid crowd protest / whistle reaction on fouls, penalties & offsides
+    this._crowdSwell({
+      dur: 1.3,
+      startFreq: 340,
+      peakFreq: 430,
+      endFreq: 240,
+      vol: 0.25,
+      q: 2.4,
+      attack: 0.12,
+    });
   }
 
   _noiseBurst(duration, freq, volume, type) {
