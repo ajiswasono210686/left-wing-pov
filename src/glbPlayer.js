@@ -586,7 +586,6 @@ let _accGeoPool = null;
 function getAccessoryGeoPool() {
   if (_accGeoPool) return _accGeoPool;
   _accGeoPool = {
-    headband: new THREE.TorusGeometry(0.096, 0.008, 8, 22),
     wristTape: new THREE.CylinderGeometry(0.036, 0.034, 0.048, 10),
     armband: new THREE.CylinderGeometry(0.064, 0.062, 0.058, 12),
   };
@@ -595,18 +594,6 @@ function getAccessoryGeoPool() {
 
 function attachMixamoAccessories(bones, profile, { team, number, isGK }) {
   const g = getAccessoryGeoPool();
-
-  // Optional snug athletic headband only (keep the character's native sculpted hair clean!)
-  const headBone = bones.mixamorigHead;
-  if (headBone && profile.hairStyle === 3) {
-    const bandColor = team === 'red' ? 0xf4f6f8 : team === 'white' ? 0x1e293b : 0xfacc15;
-    const bandMat = new THREE.MeshStandardMaterial({ color: bandColor, roughness: 0.72 });
-    const band = new THREE.Mesh(g.headband, bandMat);
-    band.rotation.x = Math.PI * 0.5 - 0.12;
-    band.scale.set(0.96, 1.04, 1.0);
-    band.position.set(0.0, 0.205, 0.068);
-    headBone.add(band);
-  }
 
   // Captain armband on left upper arm (#4 or #8)
   if (!isGK && team !== 'ref' && (number === 4 || (team === 'red' && number === 8)) && bones.mixamorigLeftArm) {
