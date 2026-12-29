@@ -1487,9 +1487,10 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
         // 4 distinct random goal celebrations for AI players!
         const pulse = Math.sin(st.time * 9.5);
         if (this.celebrationMode === 1) {
-          // Knee slide: low crouch, arms thrown wide/up
-          lPose = [0.65, 1.55, 0.4];
-          rPose = [0.65, 1.55, 0.4];
+          // Grounded knee slide: knees glide right along the turf, shins trail back, arms wide
+          lPose = [0.18, 1.68, 0.55];
+          rPose = [0.18, 1.68, 0.55];
+          spineLean = -0.22;
           armL = 1.65;
           armR = 1.65;
           abdL = 0.85;
@@ -1561,7 +1562,12 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
       const lowL = legLowestY(lPose[0], lPose[1], lPose[2], lAbd, lT, lS, sD);
       const lowR = legLowestY(rPose[0], rPose[1], rPose[2], rAbd, lT, lS, sD);
       const flight = 0.028 * runW * s * m * Math.max(0, Math.sin(2 * phiL + 1.3));
-      a.hips.position.y = -Math.min(lowL, lowR) + hD + flight;
+      if (this.celebrationMode === 1) {
+        // Plant knees directly on the turf during knee-slide celebration (never floating)
+        a.hips.position.y = lT * Math.cos(0.18) + 0.05;
+      } else {
+        a.hips.position.y = -Math.min(lowL, lowR) + hD + flight;
+      }
       a.hips.position.x = 0.022 * m * (1 - runW) * Math.sin(phiL) + 0.018 * weightShift;
       a.hips.rotation.y = pelvisTwist;
       a.hips.rotation.z = 0.035 * m * (1 - runW) * Math.cos(phiL);

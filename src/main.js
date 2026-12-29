@@ -666,14 +666,26 @@ function shouldShowTackleMode() {
 }
 
 function updateShootTackleButton() {
-  if (!touchShootBtn) return;
-  const isTackle = shouldShowTackleMode();
-  if (isTackle) {
-    if (touchShootBtn.textContent !== 'TACKLE') touchShootBtn.textContent = 'TACKLE';
-    touchShootBtn.classList.add('mode-tackle');
-  } else {
-    if (touchShootBtn.textContent !== 'SHOOT') touchShootBtn.textContent = 'SHOOT';
-    touchShootBtn.classList.remove('mode-tackle');
+  if (touchShootBtn) {
+    const isTackle = shouldShowTackleMode();
+    if (isTackle) {
+      if (touchShootBtn.textContent !== 'TACKLE') touchShootBtn.textContent = 'TACKLE';
+      touchShootBtn.classList.add('mode-tackle');
+    } else {
+      if (touchShootBtn.textContent !== 'SHOOT') touchShootBtn.textContent = 'SHOOT';
+      touchShootBtn.classList.remove('mode-tackle');
+    }
+  }
+
+  if (touchPassBtn) {
+    const isCall = !state.userSetPiece && ball.carrier !== 'player' && getBallDistance() > 3.1;
+    if (isCall) {
+      if (touchPassBtn.textContent !== 'CALL') touchPassBtn.textContent = 'CALL';
+      touchPassBtn.classList.add('mode-call');
+    } else {
+      if (touchPassBtn.textContent !== 'PASS') touchPassBtn.textContent = 'PASS';
+      touchPassBtn.classList.remove('mode-call');
+    }
   }
 }
 
@@ -1827,26 +1839,15 @@ function updatePovHandsOverlay(dt, speedNorm) {
     return;
   }
 
-  // First-person goal celebration hand choreography when RED scores!
+  // First-person goal celebration: main player claps hands rhythmically!
   if (state.goalFreezeTimer > 0 && state.celebrationTeam === 'red' && state.celebrationType > 0) {
-    const wave = Math.sin(elapsed * 10);
-    if (state.celebrationType === 1) {
-      // Knee slide: both hands open wide & pumping low
-      povHandLeft.style.transform = `translate3d(-6vw, ${(2 + wave * 3).toFixed(1)}vh, 0) rotate(-14deg) scale(1.04)`;
-      povHandRight.style.transform = `translate3d(6vw, ${(2 - wave * 3).toFixed(1)}vh, 0) rotate(14deg) scale(1.04)`;
-    } else if (state.celebrationType === 2) {
-      // Fist pump / jump: both hands raised high pumping!
-      povHandLeft.style.transform = `translate3d(-2vw, ${(-24 + wave * 6).toFixed(1)}vh, 0) rotate(8deg) scale(1.08)`;
-      povHandRight.style.transform = `translate3d(2vw, ${(-24 - wave * 6).toFixed(1)}vh, 0) rotate(-8deg) scale(1.08)`;
-    } else if (state.celebrationType === 3) {
-      // Airplane run: arms outstretched wide to the sides
-      povHandLeft.style.transform = `translate3d(-11vw, 6vh, 0) rotate(-22deg) scale(1.02)`;
-      povHandRight.style.transform = `translate3d(11vw, 6vh, 0) rotate(22deg) scale(1.02)`;
-    } else {
-      // Salute / crowd wave: right hand raised high waving
-      povHandLeft.style.transform = `translate3d(0, 56vh, 0)`;
-      povHandRight.style.transform = `translate3d(${(-2 + wave * 3).toFixed(1)}vw, ${(-32 + Math.abs(wave) * 4).toFixed(1)}vh, 0) rotate(${(8 + wave * 9).toFixed(1)}deg) scale(1.08)`;
-    }
+    const clap = Math.pow(0.5 + 0.5 * Math.sin(elapsed * 14.5), 2);
+    const xIn = (10 + clap * 10).toFixed(2);
+    const yUp = (-6 - clap * 2.5).toFixed(2);
+    const rot = (12 + clap * 8).toFixed(2);
+    const sc = (1.02 + clap * 0.03).toFixed(3);
+    povHandLeft.style.transform = `translate3d(${xIn}vw, ${yUp}vh, 0) rotate(${rot}deg) scale(${sc})`;
+    povHandRight.style.transform = `translate3d(-${xIn}vw, ${yUp}vh, 0) rotate(-${rot}deg) scale(${sc})`;
     return;
   }
 
@@ -3160,18 +3161,8 @@ function updateCamera(elapsed, dt) {
   let celebY = 0;
   let celebBank = 0;
   if (!reducedMotion && state.goalFreezeTimer > 0 && state.celebrationTeam === 'red') {
-    const t = 1 - state.goalFreezeTimer / 2.8;
-    if (state.celebrationType === 1) {
-      // Knee slide: camera drops low smoothly along the grass
-      celebY = -0.68 * Math.sin(Math.min(1, t * 1.35) * Math.PI * 0.5);
-      celebBank = 0.08;
-    } else if (state.celebrationType === 2) {
-      // Fist pump jump: energetic celebratory leap!
-      celebY = Math.max(0, Math.sin(t * Math.PI * 3.0)) * 0.45;
-    } else if (state.celebrationType === 3) {
-      // Airplane glide: banking side to side
-      celebBank = Math.sin(elapsed * 5.0) * 0.14;
-    }
+    // Main player stays upright clapping with a subtle natural celebratory rhythm
+    celebY = Math.sin(elapsed * 14.5) * 0.015;
   }
 
   let bobY = 0;
