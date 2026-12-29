@@ -2291,6 +2291,17 @@ function startRestart(type, team, rawX, rawZ) {
       d.vz = 0;
     });
 
+    // Place defending GK right on the goal line (bibir gawang) facing the corner taker
+    const defGK = (team === 'red' ? opponents : teammates).find((p) => p.role === 'gk');
+    if (defGK) {
+      const gkZ = team === 'red' ? -PITCH.halfL + 0.85 : PITCH.halfL - 0.85;
+      const gkX = THREE.MathUtils.clamp(Math.sign(rx) * 0.8, -1.2, 1.2);
+      defGK.root.position.set(gkX, 0, gkZ);
+      defGK.root.rotation.y = Math.atan2(rx - gkX, rz - gkZ);
+      defGK.vx = 0;
+      defGK.vz = 0;
+    }
+
     audio.playWhistle(false);
 
     // For RED corners (either side): anyone can take it (50% main player, 50% a RED teammate)!
@@ -2333,24 +2344,22 @@ function updateRestart(dt) {
   if (!r) return false;
   r.timer -= dt;
 
-  // Keep ball positioned cleanly in taker's hands or on the turf during set-piece setup
+  // Animate players first so hand bones are at their live pose for throw-in ball tracking
   if (r.type === 'throwin' && r.taker && r.taker !== 'player') {
     r.taker.holdingBallOverhead = true;
-    const fy = r.taker.root.rotation.y;
-    ball.pos.set(
-      r.taker.root.position.x + Math.sin(fy) * 0.14,
-      1.88,
-      r.taker.root.position.z + Math.cos(fy) * 0.14
-    );
+  }
+  teammates.forEach((t) => t.updateAnimation(dt, 0, ball.pos));
+  opponents.forEach((o) => o.updateAnimation(dt, 0, ball.pos));
+
+  // Keep ball glued to the throw-in taker's swinging hands or on the turf during set-piece setup
+  if (r.type === 'throwin' && r.taker && r.taker !== 'player') {
+    r.taker.getHandsWorldPos(ball.pos);
   } else {
     ball.pos.set(r.x, BALL_RADIUS, r.z);
   }
   ball.vel.set(0, 0, 0);
   ballMesh.position.copy(ball.pos);
   ballShadow.position.set(ball.pos.x, 0.03, ball.pos.z);
-
-  teammates.forEach((t) => t.updateAnimation(dt, 0, ball.pos));
-  opponents.forEach((o) => o.updateAnimation(dt, 0, ball.pos));
 
   if (r.timer <= 0) {
     const taker = r.taker;
@@ -2451,6 +2460,24 @@ function aiKickBall(kicker, targetX, targetZ, speed, loft = 1.2, spinY = 0) {
   kicker.passHoldTimer = 0;
   kicker.root.rotation.y = Math.atan2(dx, dz);
   audio.playKick(Math.min(0.85, speed / 26));
+}
+
+/**
+ * Realistic football shot elevation distribution for AI shots:
+ * - 35% low driven shots (0 - 0.8m, bottom corner)
+ * - 45% mid-to-high shots (0.9m - 2.4m, under the crossbar / top corner)
+ * - 20% high lofted / skying shots (dipping chip or sailing over the crossbar)
+ */
+function pickAiShotLoft(distToGoal) {
+  const r = Math.random();
+  const distFactor = THREE.MathUtils.clamp(distToGoal / 24, 0.55, 1.35);
+  if (r < 0.35) {
+    return (0.65 + Math.random() * 1.15) * distFactor;
+  }
+  if (r < 0.80) {
+    return (2.6 + Math.random() * 2.5) * distFactor;
+  }
+  return (6.2 + Math.random() * 3.4) * distFactor;
 }
 
 /**
@@ -2565,12 +2592,15 @@ function updateAI(dt) {
         (!ball.carrier || ball.carrier.team === 'white') &&
         !isBallHeldByGK();
 
+      const attackNearRed = ball.pos.z > 18 || state.restart?.type === 'corner' || state.userSetPiece?.type === 'corner';
+      const redLineZ = attackNearRed ? PITCH.halfL - 0.85 : t.homeZ;
+
       if (shotOnTarget && state.goalFreezeTimer <= 0) {
-        // React immediately to predicted impact X!
+        // React immediately to predicted impact X while holding the goal line!
         const targetX = THREE.MathUtils.clamp(predX, -3.55, 3.55);
         const dx = targetX - t.root.position.x;
         t.vx = THREE.MathUtils.lerp(t.vx, THREE.MathUtils.clamp(dx * 11.5, -10.8, 10.8), dt * 12.0);
-        t.vz = THREE.MathUtils.lerp(t.vz, (t.homeZ - t.root.position.z) * 3.0, dt * 5.0);
+        t.vz = THREE.MathUtils.lerp(t.vz, (redLineZ - t.root.position.z) * 4.5, dt * 6.0);
         t.root.position.x += t.vx * dt;
         t.root.position.z += t.vz * dt;
         // Pre-trigger diving save well before ball arrives if shot is headed to the corner!
@@ -2580,7 +2610,7 @@ function updateAI(dt) {
         }
       } else if (looseInSixYard && state.goalFreezeTimer <= 0) {
         const rdx = THREE.MathUtils.clamp(ball.pos.x, -7.5, 7.5) - t.root.position.x;
-        const rdz = THREE.MathUtils.clamp(ball.pos.z, 46.2, 51.0) - t.root.position.z;
+        const rdz = THREE.MathUtils.clamp(ball.pos.z, 46.2, 51.4) - t.root.position.z;
         const rd = Math.hypot(rdx, rdz) || 1;
         const rushSpeed = rd > 1.0 ? 7.4 : 4.5;
         t.vx = THREE.MathUtils.lerp(t.vx, (rdx / rd) * rushSpeed, dt * 7.2);
@@ -2591,7 +2621,7 @@ function updateAI(dt) {
         const targetX = THREE.MathUtils.clamp(ball.pos.x * 0.38, -3.2, 3.2);
         const dx = targetX - t.root.position.x;
         t.vx = THREE.MathUtils.lerp(t.vx, THREE.MathUtils.clamp(dx * 6.5, -7.2, 7.2), dt * 7.0);
-        t.vz = THREE.MathUtils.lerp(t.vz, (t.homeZ - t.root.position.z) * 2.5, dt * 4.0);
+        t.vz = THREE.MathUtils.lerp(t.vz, (redLineZ - t.root.position.z) * 3.8, dt * 5.0);
         t.root.position.x += t.vx * dt;
         t.root.position.z += t.vz * dt;
       }
@@ -2762,12 +2792,13 @@ function updateAI(dt) {
       const readyToPass = t.passHoldTimer <= 0 || ball.userCalledPass;
 
       if (readyToPass) {
-        // 1. Shoot on goal: crisp realistic pro shot speeds (~26-37 m/s on hard strikes)
+        // 1. Shoot on goal: crisp realistic pro shot speeds (~26-37 m/s) with varied low/high/lofted elevation
         if (!ball.userCalledPass && t.root.position.z < -30 && Math.abs(t.root.position.x) < 17) {
           const aimCorner = (Math.random() > 0.5 ? 1 : -1) * (1.5 + Math.random() * 1.7);
           const isHard = Math.random() < 0.78;
           const sSpeed = (isHard ? 24.5 + Math.random() * 10.0 : 15.0 + Math.random() * 6.5) * 1.08;
-          const sLoft = isHard ? 1.8 + Math.random() * 2.3 : 0.8 + Math.random() * 1.4;
+          const distG = Math.hypot(aimCorner - t.root.position.x, -PITCH.halfL - t.root.position.z);
+          const sLoft = pickAiShotLoft(distG);
           aiKickBall(t, aimCorner, -PITCH.halfL - 1.5, sSpeed, sLoft, aimCorner * -(0.7 + Math.random() * 1.0));
         } else {
           // 2. Distance-scaled pass (randomly flat or lofted) to user or teammates!
@@ -2918,12 +2949,15 @@ function updateAI(dt) {
         (!ball.carrier || ball.carrier.team === 'red' || ball.carrier === 'player') &&
         !isBallHeldByGK();
 
+      const attackNearWhite = ball.pos.z < -18 || state.restart?.type === 'corner' || state.userSetPiece?.type === 'corner';
+      const whiteLineZ = attackNearWhite ? -PITCH.halfL + 0.85 : o.homeZ;
+
       if (shotOnTarget && state.goalFreezeTimer <= 0) {
-        // React immediately to predicted impact X!
+        // React immediately to predicted impact X while holding the goal line!
         const targetX = THREE.MathUtils.clamp(predX, -3.55, 3.55);
         const dx = targetX - o.root.position.x;
         o.vx = THREE.MathUtils.lerp(o.vx, THREE.MathUtils.clamp(dx * 11.5, -10.8, 10.8), dt * 12.0);
-        o.vz = THREE.MathUtils.lerp(o.vz, (o.homeZ - o.root.position.z) * 3.0, dt * 5.0);
+        o.vz = THREE.MathUtils.lerp(o.vz, (whiteLineZ - o.root.position.z) * 4.5, dt * 6.0);
         o.root.position.x += o.vx * dt;
         o.root.position.z += o.vz * dt;
         // Pre-trigger diving save well before ball arrives if shot is headed to the corner!
@@ -2933,7 +2967,7 @@ function updateAI(dt) {
         }
       } else if (looseInSixYard && state.goalFreezeTimer <= 0) {
         const rdx = THREE.MathUtils.clamp(ball.pos.x, -7.5, 7.5) - o.root.position.x;
-        const rdz = THREE.MathUtils.clamp(ball.pos.z, -51.0, -46.2) - o.root.position.z;
+        const rdz = THREE.MathUtils.clamp(ball.pos.z, -51.4, -46.2) - o.root.position.z;
         const rd = Math.hypot(rdx, rdz) || 1;
         const rushSpeed = rd > 1.0 ? 7.6 : 4.5;
         o.vx = THREE.MathUtils.lerp(o.vx, (rdx / rd) * rushSpeed, dt * 7.2);
@@ -2944,7 +2978,7 @@ function updateAI(dt) {
         const targetX = THREE.MathUtils.clamp(ball.pos.x * 0.38, -3.2, 3.2);
         const dx = targetX - o.root.position.x;
         o.vx = THREE.MathUtils.lerp(o.vx, THREE.MathUtils.clamp(dx * 6.5, -7.2, 7.2), dt * 7.0);
-        o.vz = THREE.MathUtils.lerp(o.vz, (o.homeZ - o.root.position.z) * 2.5, dt * 4.0);
+        o.vz = THREE.MathUtils.lerp(o.vz, (whiteLineZ - o.root.position.z) * 3.8, dt * 5.0);
         o.root.position.x += o.vx * dt;
         o.root.position.z += o.vz * dt;
       }
@@ -3121,13 +3155,14 @@ function updateAI(dt) {
       const inShootingZone = o.root.position.z > 28 && Math.abs(o.root.position.x) < 18.5;
       const inCrossingZone = o.root.position.z > 29 && Math.abs(o.root.position.x) >= 15.5;
 
-      // 1. Shoot on South Goal: crisp realistic pro shot speeds (~26-37 m/s on hard strikes)
+      // 1. Shoot on South Goal: crisp realistic pro shot speeds (~26-37 m/s) with varied low/high/lofted elevation
       if (inShootingZone && (o.passHoldTimer <= 0.12 || o.root.position.z > 35.5)) {
         const cornerSign = o.root.position.x > 0 ? -1 : 1;
         const aimCorner = (Math.random() < 0.7 ? cornerSign : -cornerSign) * (1.55 + Math.random() * 1.65);
         const isHard = Math.random() < 0.78;
         const shotSpeed = (isHard ? 24.5 + Math.random() * 10.0 : 15.0 + Math.random() * 6.5) * 1.08;
-        const shotLoft = isHard ? 1.8 + Math.random() * 2.3 : 0.8 + Math.random() * 1.4;
+        const distG = Math.hypot(aimCorner - o.root.position.x, PITCH.halfL - o.root.position.z);
+        const shotLoft = pickAiShotLoft(distG);
         aiKickBall(o, aimCorner, PITCH.halfL + 1.8, shotSpeed, shotLoft, aimCorner * -(0.7 + Math.random() * 1.0));
       } else if (inCrossingZone && o.passHoldTimer <= 0) {
         // 2. Distance-scaled cross (randomly flat or lofted) into Red's penalty box!
