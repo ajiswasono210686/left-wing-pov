@@ -1380,7 +1380,7 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
           mx.actions[cName].timeScale = 1.0;
         } else if (speed >= 4.8 && mx.actions.run) {
           mx.fadeTo('run', 0.16, false);
-          mx.actions.run.timeScale = clamp(speed / 6.8, 0.8, 1.38);
+          mx.actions.run.timeScale = clamp(speed / 6.2, 0.85, 1.55);
         } else if (speed >= 2.1 && mx.actions.jog) {
           mx.fadeTo('jog', 0.18, false);
           mx.actions.jog.timeScale = clamp(speed / 3.4, 0.72, 1.32);

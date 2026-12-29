@@ -782,10 +782,11 @@ function triggerOffsideCall() {
   return true;
 }
 
-function startCharge(action, isLofted = false) {
+function startCharge(action, isLofted = false, fromButton = false) {
   if (state.mode !== 'playing') return;
   if (action === 'shot' && shouldShowTackleMode()) {
-    // Hold TACKLE >= 0.25s -> Sliding Tackle; quick tap -> Standing Tackle
+    // Sliding tackle is ONLY triggered by pressing and holding the TACKLE button
+    if (!fromButton) return;
     state.tackleHolding = true;
     state.tackleHoldTime = 0;
     return;
@@ -1598,7 +1599,7 @@ if (touchMoveZone) {
       startY = e.clientY;
       btn.setPointerCapture?.(e.pointerId);
       btn.classList.add('is-pressed');
-      startCharge(action, false);
+      startCharge(action, false, true);
     });
 
     if (supportsLoftSwipe) {
@@ -2484,45 +2485,57 @@ function updateAI(dt) {
       }
       t.holdingBall = false;
 
-      // Active sweeper-keeper & high-cross interception for Red GK!
-      const inRedBox = ball.pos.z >= 36.0 && Math.abs(ball.pos.x) <= 19.5 && !isBallHeldByGK();
-      const incomingHighRed = ball.vel.z > 3.5 && ball.pos.z > 14 && ball.pos.y > 1.2 && !isBallHeldByGK();
-      if ((inRedBox || incomingHighRed) && state.goalFreezeTimer <= 0) {
-        const tToLine = ball.vel.z > 1 ? THREE.MathUtils.clamp((49.5 - ball.pos.z) / ball.vel.z, 0, 1.4) : 0;
-        const predX = THREE.MathUtils.clamp(ball.pos.x + ball.vel.x * tToLine, -5.2, 5.2);
-        const rushX = inRedBox ? THREE.MathUtils.clamp(ball.pos.x, -16.5, 16.5) : predX;
-        const rushZ = inRedBox ? THREE.MathUtils.clamp(ball.pos.z, 38.0, 51.0) : 47.8;
-        const rdx = rushX - t.root.position.x;
-        const rdz = rushZ - t.root.position.z;
+      // Disciplined Red GK: stays anchored near goal line, only rushes loose balls right inside 6-yard box,
+      // with 2x faster lateral shot-reaction speed to counter 2x shot velocity!
+      const ballSpeed = Math.hypot(ball.vel.x, ball.vel.z);
+      const looseInSixYard =
+        ball.pos.z >= 45.5 &&
+        Math.abs(ball.pos.x) <= 8.5 &&
+        ballSpeed < 10 &&
+        (!ball.carrier || ball.carrier.team === 'white') &&
+        !isBallHeldByGK();
+      const incomingShotRed = ball.vel.z > 5.0 && ball.pos.z > 6 && !isBallHeldByGK();
+      if (looseInSixYard && state.goalFreezeTimer <= 0) {
+        const rdx = THREE.MathUtils.clamp(ball.pos.x, -7.5, 7.5) - t.root.position.x;
+        const rdz = THREE.MathUtils.clamp(ball.pos.z, 46.2, 51.0) - t.root.position.z;
         const rd = Math.hypot(rdx, rdz) || 1;
-        const rushSpeed = rd > 1.0 ? 7.4 : 4.5;
-        t.vx = THREE.MathUtils.lerp(t.vx, (rdx / rd) * rushSpeed, dt * 7.2);
-        t.vz = THREE.MathUtils.lerp(t.vz, (rdz / rd) * rushSpeed, dt * 7.2);
+        const rushSpeed = rd > 0.8 ? 8.8 : 5.0;
+        t.vx = THREE.MathUtils.lerp(t.vx, (rdx / rd) * rushSpeed, dt * 10.5);
+        t.vz = THREE.MathUtils.lerp(t.vz, (rdz / rd) * rushSpeed, dt * 10.5);
+        t.root.position.x += t.vx * dt;
+        t.root.position.z += t.vz * dt;
+      } else if (incomingShotRed && state.goalFreezeTimer <= 0) {
+        const tToLine = THREE.MathUtils.clamp((49.6 - ball.pos.z) / Math.max(1, ball.vel.z), 0, 1.2);
+        const predX = THREE.MathUtils.clamp(ball.pos.x + ball.vel.x * tToLine, -3.55, 3.55);
+        const dx = predX - t.root.position.x;
+        t.vx = THREE.MathUtils.lerp(t.vx, THREE.MathUtils.clamp(dx * 11.5, -14.0, 14.0), dt * 13.0);
+        t.vz = THREE.MathUtils.lerp(t.vz, (49.6 - t.root.position.z) * 5.0, dt * 8.0);
         t.root.position.x += t.vx * dt;
         t.root.position.z += t.vz * dt;
       } else {
-        const targetX = THREE.MathUtils.clamp(ball.pos.x * 0.34, -3.1, 3.1);
+        const targetX = THREE.MathUtils.clamp(ball.pos.x * 0.34, -3.2, 3.2);
         const dx = targetX - t.root.position.x;
-        t.vx = THREE.MathUtils.lerp(t.vx, THREE.MathUtils.clamp(dx * 5.2, -6.4, 6.4), dt * 5.8);
-        t.vz = THREE.MathUtils.lerp(t.vz, (t.homeZ - t.root.position.z) * 2.5, dt * 4.0);
+        t.vx = THREE.MathUtils.lerp(t.vx, THREE.MathUtils.clamp(dx * 9.5, -11.5, 11.5), dt * 10.5);
+        t.vz = THREE.MathUtils.lerp(t.vz, (t.homeZ - t.root.position.z) * 4.2, dt * 6.0);
         t.root.position.x += t.vx * dt;
         t.root.position.z += t.vz * dt;
       }
       t.root.rotation.y = Math.atan2(ball.pos.x - t.root.position.x, ball.pos.z - t.root.position.z);
 
-      // Home Red GK ball handling (including high-claim aerial catch/tip on long crosses!)
+      // Home Red GK ball handling (2x faster reflexes for high-velocity shots & high crosses!)
       const distToBall = Math.hypot(ball.pos.x - t.root.position.x, ball.pos.z - t.root.position.z);
-      const ballSpeed = Math.hypot(ball.vel.x, ball.vel.z);
       const isBackPass = ball.lastTouchTeam === 'red';
       const isHighCross = ball.pos.y >= 1.65 && ball.pos.y <= 3.1;
+      const isFastShot = ball.vel.z > 14;
+      const reach = isFastShot ? 2.85 : (isHighCross ? 2.65 : 2.25);
       if (
         ball.aiTouchLock <= 0 &&
         ball.carrier !== t &&
-        distToBall < (isHighCross ? 2.65 : 2.15) &&
+        distToBall < reach &&
         ball.pos.y < 3.1 &&
         t.diveTimer <= 0 &&
         state.goalFreezeTimer <= 0 &&
-        (inRedBox || ball.vel.z > 2 || ballSpeed < 10)
+        (looseInSixYard || ball.vel.z > 2 || ballSpeed < 10)
       ) {
         if (isBackPass) {
           gkClearOrPass(t, 'red');
@@ -2543,7 +2556,7 @@ function updateAI(dt) {
             audio.playKick(0.6);
             showBanner('KEEPER PUNCH', 'Red keeper punches clear', 1.15);
           }
-        } else if (ballSpeed < 19 && Math.random() < 0.74) {
+        } else if (ballSpeed < 30 && Math.random() < 0.68) {
           ball.carrier = t;
           ball.lastTouchTeam = 'red';
           t.gkCatchStyle = ball.pos.y < 0.75 ? 'scoop' : 'catch';
@@ -2556,9 +2569,9 @@ function updateAI(dt) {
         } else {
           t.diveDir = ball.pos.x > t.root.position.x ? 1 : -1;
           t.diveTimer = 0.65;
-          ball.vel.z = -Math.abs(ball.vel.z) * 0.45;
-          ball.vel.x += (ball.pos.x > t.root.position.x ? 1 : -1) * 5.5;
-          ball.vel.y = 3.0;
+          ball.vel.z = -Math.min(18, Math.abs(ball.vel.z) * 0.35);
+          ball.vel.x += (ball.pos.x > t.root.position.x ? 1 : -1) * 6.5;
+          ball.vel.y = 3.2;
           ball.carrier = null;
           ball.aiTouchLock = 0.3;
           audio.playKick(0.6);
@@ -2651,7 +2664,10 @@ function updateAI(dt) {
       const goalDz = -46 - t.root.position.z;
       const gd = Math.hypot(goalDx, goalDz) || 1;
       const fastCarrier = t.role === 'st' || t.role === 'rw' || t.role === 'cam';
-      const dribSpeed = fastCarrier ? 6.8 + (idx % 3) * 0.45 : 4.6 + (idx % 2) * 0.8;
+      const sprintBurst = Math.sin(elapsed * 1.4 + idx * 2.1) > 0.15;
+      const dribSpeed = fastCarrier
+        ? (sprintBurst ? 9.1 : 7.0) + (idx % 3) * 0.35
+        : (sprintBurst ? 8.2 : 5.4) + (idx % 2) * 0.5;
       t.vx = THREE.MathUtils.lerp(t.vx, (goalDx / gd) * dribSpeed, dt * 5);
       t.vz = THREE.MathUtils.lerp(t.vz, (goalDz / gd) * dribSpeed, dt * 5);
       t.root.position.x += t.vx * dt;
@@ -2720,15 +2736,15 @@ function updateAI(dt) {
     if (!isBallHeldByGK() && t === closestRed && ball.carrier !== 'player' && (!ball.carrier || ball.carrier.team === 'white')) {
       tx = ball.pos.x;
       tz = ball.pos.z;
-      maxS = 8.4; // Full sprint to press / win loose ball
+      maxS = 9.8; // Full explosive sprint to press / win loose ball
     } else if (t.role === 'st') {
       tx = THREE.MathUtils.clamp(ball.pos.x * 0.3 + 2.5 + waveX * 0.7, -9, 10);
       tz = THREE.MathUtils.clamp(ball.pos.z - 11 + waveZ * 0.5, -45, -18);
-      maxS = distBall < 24 ? 8.2 : 3.4;
+      maxS = distBall < 26 ? 9.6 : 3.4;
     } else if (t.role === 'rw') {
       tx = THREE.MathUtils.clamp(17.5 + waveX * 0.6, 10, 29);
       tz = THREE.MathUtils.clamp(ball.pos.z - 7 + waveZ * 0.6, -44, -8);
-      maxS = distBall < 28 ? 8.0 : 3.0;
+      maxS = distBall < 30 ? 9.5 : 3.2;
     } else if (t.role === 'cam') {
       tx = THREE.MathUtils.clamp(ball.pos.x * 0.5 + 5 + waveX * 0.7, -14, 14);
       tz = THREE.MathUtils.clamp(ball.pos.z - 2 + waveZ * 0.6, -38, 0);
@@ -2801,45 +2817,57 @@ function updateAI(dt) {
       }
       o.holdingBall = false;
 
-      // Active sweeper-keeper & high-cross interception for White GK (stops easy long-range cross goals!)
-      const inWhiteBox = ball.pos.z <= -36.0 && Math.abs(ball.pos.x) <= 19.5 && !isBallHeldByGK();
-      const incomingHighWhite = ball.vel.z < -3.5 && ball.pos.z < -14 && ball.pos.y > 1.2 && !isBallHeldByGK();
-      if ((inWhiteBox || incomingHighWhite) && state.goalFreezeTimer <= 0) {
-        const tToLine = ball.vel.z < -1 ? THREE.MathUtils.clamp((-49.5 - ball.pos.z) / ball.vel.z, 0, 1.4) : 0;
-        const predX = THREE.MathUtils.clamp(ball.pos.x + ball.vel.x * tToLine, -5.2, 5.2);
-        const rushX = inWhiteBox ? THREE.MathUtils.clamp(ball.pos.x, -16.5, 16.5) : predX;
-        const rushZ = inWhiteBox ? THREE.MathUtils.clamp(ball.pos.z, -51.0, -38.0) : -47.8;
-        const rdx = rushX - o.root.position.x;
-        const rdz = rushZ - o.root.position.z;
+      // Disciplined White GK: stays anchored near goal line, only rushes loose balls right inside 6-yard box,
+      // with 2x faster lateral shot-reaction speed to counter 2x shot velocity!
+      const ballSpeed = Math.hypot(ball.vel.x, ball.vel.z);
+      const looseInSixYard =
+        ball.pos.z <= -45.5 &&
+        Math.abs(ball.pos.x) <= 8.5 &&
+        ballSpeed < 10 &&
+        (!ball.carrier || ball.carrier.team === 'red' || ball.carrier === 'player') &&
+        !isBallHeldByGK();
+      const incomingShotWhite = ball.vel.z < -5.0 && ball.pos.z < -6 && !isBallHeldByGK();
+      if (looseInSixYard && state.goalFreezeTimer <= 0) {
+        const rdx = THREE.MathUtils.clamp(ball.pos.x, -7.5, 7.5) - o.root.position.x;
+        const rdz = THREE.MathUtils.clamp(ball.pos.z, -51.0, -46.2) - o.root.position.z;
         const rd = Math.hypot(rdx, rdz) || 1;
-        const rushSpeed = rd > 1.0 ? 7.6 : 4.5;
-        o.vx = THREE.MathUtils.lerp(o.vx, (rdx / rd) * rushSpeed, dt * 7.2);
-        o.vz = THREE.MathUtils.lerp(o.vz, (rdz / rd) * rushSpeed, dt * 7.2);
+        const rushSpeed = rd > 0.8 ? 9.0 : 5.0;
+        o.vx = THREE.MathUtils.lerp(o.vx, (rdx / rd) * rushSpeed, dt * 10.5);
+        o.vz = THREE.MathUtils.lerp(o.vz, (rdz / rd) * rushSpeed, dt * 10.5);
+        o.root.position.x += o.vx * dt;
+        o.root.position.z += o.vz * dt;
+      } else if (incomingShotWhite && state.goalFreezeTimer <= 0) {
+        const tToLine = THREE.MathUtils.clamp((-49.6 - ball.pos.z) / Math.min(-1, ball.vel.z), 0, 1.2);
+        const predX = THREE.MathUtils.clamp(ball.pos.x + ball.vel.x * tToLine, -3.55, 3.55);
+        const dx = predX - o.root.position.x;
+        o.vx = THREE.MathUtils.lerp(o.vx, THREE.MathUtils.clamp(dx * 11.8, -14.4, 14.4), dt * 13.5);
+        o.vz = THREE.MathUtils.lerp(o.vz, (-49.8 - o.root.position.z) * 5.0, dt * 8.0);
         o.root.position.x += o.vx * dt;
         o.root.position.z += o.vz * dt;
       } else {
         const targetX = THREE.MathUtils.clamp(ball.pos.x * 0.34, -3.2, 3.2);
         const dx = targetX - o.root.position.x;
-        o.vx = THREE.MathUtils.lerp(o.vx, THREE.MathUtils.clamp(dx * 5.6, -6.8, 6.8), dt * 6.2);
-        o.vz = THREE.MathUtils.lerp(o.vz, (o.homeZ - o.root.position.z) * 2.5, dt * 4.0);
+        o.vx = THREE.MathUtils.lerp(o.vx, THREE.MathUtils.clamp(dx * 9.8, -12.0, 12.0), dt * 11.0);
+        o.vz = THREE.MathUtils.lerp(o.vz, (o.homeZ - o.root.position.z) * 4.2, dt * 6.0);
         o.root.position.x += o.vx * dt;
         o.root.position.z += o.vz * dt;
       }
       o.root.rotation.y = Math.atan2(ball.pos.x - o.root.position.x, ball.pos.z - o.root.position.z);
 
-      // Away White GK ball handling (including high-claim aerial catch/tip on long crosses!)
+      // Away White GK ball handling (2x faster reflexes for high-velocity shots & high crosses!)
       const distToBall = Math.hypot(ball.pos.x - o.root.position.x, ball.pos.z - o.root.position.z);
-      const ballSpeed = Math.hypot(ball.vel.x, ball.vel.z);
       const isBackPass = ball.lastTouchTeam === 'white';
       const isHighCross = ball.pos.y >= 1.65 && ball.pos.y <= 3.1;
+      const isFastShot = ball.vel.z < -14;
+      const reach = isFastShot ? 2.9 : (isHighCross ? 2.7 : 2.25);
       if (
         ball.aiTouchLock <= 0 &&
         ball.carrier !== o &&
-        distToBall < (isHighCross ? 2.7 : 2.2) &&
+        distToBall < reach &&
         ball.pos.y < 3.1 &&
         o.diveTimer <= 0 &&
         state.goalFreezeTimer <= 0 &&
-        (inWhiteBox || ball.vel.z < -2 || ballSpeed < 10)
+        (looseInSixYard || ball.vel.z < -2 || ballSpeed < 10)
       ) {
         if (isBackPass) {
           gkClearOrPass(o, 'white');
@@ -2860,7 +2888,7 @@ function updateAI(dt) {
             audio.playKick(0.65);
             showBanner('KEEPER PUNCH', 'White keeper punches clear', 1.2);
           }
-        } else if (ballSpeed < 20 && Math.random() < 0.74) {
+        } else if (ballSpeed < 30 && Math.random() < 0.68) {
           ball.carrier = o;
           ball.lastTouchTeam = 'white';
           o.gkCatchStyle = ball.pos.y < 0.75 ? 'scoop' : 'catch';
@@ -2873,8 +2901,8 @@ function updateAI(dt) {
         } else {
           o.diveDir = ball.pos.x > o.root.position.x ? -1 : 1;
           o.diveTimer = 0.65;
-          ball.vel.z = Math.abs(ball.vel.z) * 0.48;
-          ball.vel.x += (ball.pos.x > o.root.position.x ? 1 : -1) * 6.5;
+          ball.vel.z = Math.min(18, Math.abs(ball.vel.z) * 0.35);
+          ball.vel.x += (ball.pos.x > o.root.position.x ? 1 : -1) * 6.8;
           ball.vel.y = 3.2;
           ball.carrier = null;
           ball.aiTouchLock = 0.3;
@@ -2971,7 +2999,8 @@ function updateAI(dt) {
     // If White opponent currently has the ball: drive south, cross, pass progressively, and SHOOT TO SCORE!
     if (ball.carrier === o && state.goalFreezeTimer <= 0) {
       const isForward = o.role === 'st' || o.role === 'cam' || o.role === 'lw' || o.role === 'rw';
-      const dribSpeed = isForward ? 6.15 : 5.55;
+      const sprintBurst = Math.sin(elapsed * 1.35 + idx * 1.9) > 0.15;
+      const dribSpeed = isForward ? (sprintBurst ? 9.0 : 6.6) : (sprintBurst ? 8.1 : 5.8);
       const tx = THREE.MathUtils.clamp(o.root.position.x * 0.42, -10.5, 10.5);
       const tz = 47.0;
       const dx = tx - o.root.position.x;
@@ -3040,16 +3069,16 @@ function updateAI(dt) {
     if (!isBallHeldByGK() && o === closestWhite && (!ball.carrier || ball.carrier === 'player' || ball.carrier.team === 'red')) {
       tx = ball.pos.x * 0.94;
       tz = ball.pos.z - 1.5;
-      speedLimit = 8.2; // Full sprint to press ball carrier
+      speedLimit = 9.7; // Full explosive sprint to press ball carrier
     } else if (whiteAttacking && o.role === 'st') {
       tx = THREE.MathUtils.clamp(ball.pos.x * 0.35 + waveX * 0.6, -8.5, 8.5);
       tz = THREE.MathUtils.clamp(ball.pos.z + 14 + waveZ * 0.4, 16, 44.5);
-      speedLimit = 8.3;
+      speedLimit = 9.6;
     } else if (whiteAttacking && (o.role === 'cam' || o.role === 'lw' || o.role === 'rw')) {
       const wideBias = o.role === 'lw' ? 16 : o.role === 'rw' ? -16 : 0;
       tx = THREE.MathUtils.clamp(wideBias + ball.pos.x * 0.3 + waveX * 0.6, -24, 24);
       tz = THREE.MathUtils.clamp(ball.pos.z + 10 + waveZ * 0.5, 4, 41);
-      speedLimit = 7.8;
+      speedLimit = 9.3;
     } else if (whiteAttacking && (o.role === 'cm' || o.role === 'cdm')) {
       tx = THREE.MathUtils.clamp(o.homeX + ball.pos.x * 0.3 + waveX * 0.5, -20, 20);
       tz = THREE.MathUtils.clamp(ball.pos.z + 4 + waveZ * 0.5, -14, 30);
