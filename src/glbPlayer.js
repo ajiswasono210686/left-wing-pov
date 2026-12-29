@@ -586,11 +586,7 @@ let _accGeoPool = null;
 function getAccessoryGeoPool() {
   if (_accGeoPool) return _accGeoPool;
   _accGeoPool = {
-    quiff: new THREE.SphereGeometry(0.068, 12, 9),
-    afro: new THREE.SphereGeometry(0.118, 12, 10),
-    bun: new THREE.SphereGeometry(0.044, 10, 8),
-    flatTop: new THREE.CylinderGeometry(0.088, 0.095, 0.055, 12),
-    headband: new THREE.TorusGeometry(0.104, 0.014, 8, 22),
+    headband: new THREE.TorusGeometry(0.096, 0.008, 8, 22),
     wristTape: new THREE.CylinderGeometry(0.036, 0.034, 0.048, 10),
     armband: new THREE.CylinderGeometry(0.064, 0.062, 0.058, 12),
   };
@@ -599,46 +595,17 @@ function getAccessoryGeoPool() {
 
 function attachMixamoAccessories(bones, profile, { team, number, isGK }) {
   const g = getAccessoryGeoPool();
-  const hTint = HAIR_TINTS[profile.hair % HAIR_TINTS.length];
-  const hairColor = new THREE.Color(hTint[0], hTint[1], hTint[2]);
-  const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.78, metalness: 0.04 });
 
+  // Optional snug athletic headband only (keep the character's native sculpted hair clean!)
   const headBone = bones.mixamorigHead;
-  if (headBone) {
-    if (profile.hairStyle === 1) {
-      // Swept quiff / pompadour crest
-      const quiff = new THREE.Mesh(g.quiff, hairMat);
-      quiff.scale.set(1.15, 0.72, 1.38);
-      quiff.position.set(0.0, 0.275, 0.095);
-      quiff.rotation.x = -0.22;
-      headBone.add(quiff);
-    } else if (profile.hairStyle === 2) {
-      // Full curly afro crown
-      const afro = new THREE.Mesh(g.afro, hairMat);
-      afro.scale.set(1.06, 0.92, 1.04);
-      afro.position.set(0.0, 0.235, 0.045);
-      headBone.add(afro);
-    } else if (profile.hairStyle === 3) {
-      // Athletic sports headband + back hair volume
-      const bandColor = team === 'red' ? 0xf4f6f8 : team === 'white' ? 0x1e293b : 0xfacc15;
-      const bandMat = new THREE.MeshStandardMaterial({ color: bandColor, roughness: 0.72 });
-      const band = new THREE.Mesh(g.headband, bandMat);
-      band.rotation.x = Math.PI * 0.5 - 0.14;
-      band.scale.set(0.98, 1.06, 1.0);
-      band.position.set(0.0, 0.215, 0.072);
-      headBone.add(band);
-    } else if (profile.hairStyle === 4) {
-      // Top-knot / man bun at upper back of skull
-      const bun = new THREE.Mesh(g.bun, hairMat);
-      bun.scale.set(1.0, 0.92, 1.15);
-      bun.position.set(0.0, 0.245, -0.055);
-      headBone.add(bun);
-    } else if (profile.hairStyle === 5) {
-      // High-fade flat top
-      const top = new THREE.Mesh(g.flatTop, hairMat);
-      top.position.set(0.0, 0.272, 0.062);
-      headBone.add(top);
-    }
+  if (headBone && profile.hairStyle === 3) {
+    const bandColor = team === 'red' ? 0xf4f6f8 : team === 'white' ? 0x1e293b : 0xfacc15;
+    const bandMat = new THREE.MeshStandardMaterial({ color: bandColor, roughness: 0.72 });
+    const band = new THREE.Mesh(g.headband, bandMat);
+    band.rotation.x = Math.PI * 0.5 - 0.12;
+    band.scale.set(0.96, 1.04, 1.0);
+    band.position.set(0.0, 0.205, 0.068);
+    headBone.add(band);
   }
 
   // Captain armband on left upper arm (#4 or #8)
