@@ -1795,7 +1795,8 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
 
   const attachGlb = (asset) => {
     if (!asset || active.isMixamo) return;
-    const inst = createMixamoPlayerInstance(asset, { team, isGK });
+    const inst = createMixamoPlayerInstance(asset, { team, isGK, number });
+    body.scale.set(1, 1, 1);
     body.remove(hips);
     body.add(inst.container);
     active = {

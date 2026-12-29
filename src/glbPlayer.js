@@ -33,8 +33,64 @@ export const GLB_SOLE_DEPTH = 0.09;
 export const GLB_HIP_DROP = 0.04;
 export const GLB_ARM_REST_ABD = 0.24;
 
+const SKIN_TINTS = [
+  [1.06, 1.02, 0.98], // Fair
+  [0.98, 0.90, 0.80], // Olive
+  [0.92, 0.78, 0.64], // Warm tan
+  [0.80, 0.62, 0.46], // Bronze
+  [0.62, 0.44, 0.32], // Rich brown
+  [0.44, 0.30, 0.22], // Deep espresso
+];
+
+const HAIR_TINTS = [
+  [0.10, 0.10, 0.12], // Jet black
+  [0.24, 0.17, 0.12], // Dark espresso
+  [0.44, 0.28, 0.17], // Chestnut brown
+  [0.62, 0.46, 0.28], // Light brown
+  [0.84, 0.72, 0.44], // Sandy blonde
+  [0.90, 0.88, 0.82], // Platinum blonde
+];
+
+const BOOT_TINTS = [
+  [0.90, 0.18, 0.14], // Crimson speed
+  [0.14, 0.46, 0.94], // Electric cobalt
+  [0.86, 0.92, 0.14], // Volt neon
+  [0.94, 0.96, 0.98], // Pure white
+  [0.96, 0.44, 0.10], // Solar orange
+  [0.12, 0.78, 0.54], // Emerald mint
+  [0.56, 0.22, 0.88], // Royal purple
+  [0.15, 0.16, 0.19], // Stealth blackout
+];
+
+// 22 distinct character profiles (10 Red teammates + 11 White opponents + 1 Referee)
+const CHARACTER_PROFILES = [
+  { skin: 2, hair: 0, boot: 0, beard: 0.0,  hairStyle: 0, h: 1.00, w: 1.00, d: 1.00, tape: 1 },
+  { skin: 3, hair: 1, boot: 1, beard: 0.45, hairStyle: 1, h: 0.97, w: 0.96, d: 0.98, tape: 0 },
+  { skin: 0, hair: 4, boot: 2, beard: 0.0,  hairStyle: 3, h: 0.95, w: 0.94, d: 0.95, tape: 2 },
+  { skin: 4, hair: 0, boot: 3, beard: 0.85, hairStyle: 2, h: 1.03, w: 1.05, d: 1.03, tape: 0 },
+  { skin: 1, hair: 2, boot: 4, beard: 0.45, hairStyle: 4, h: 1.01, w: 1.02, d: 1.00, tape: 1 },
+  { skin: 5, hair: 0, boot: 5, beard: 0.0,  hairStyle: 5, h: 0.96, w: 0.98, d: 0.97, tape: 0 },
+  { skin: 2, hair: 3, boot: 6, beard: 0.85, hairStyle: 1, h: 1.04, w: 1.06, d: 1.04, tape: 2 },
+  { skin: 0, hair: 5, boot: 7, beard: 0.0,  hairStyle: 0, h: 1.02, w: 1.03, d: 1.02, tape: 0 },
+  { skin: 3, hair: 1, boot: 2, beard: 0.45, hairStyle: 3, h: 0.98, w: 0.95, d: 0.96, tape: 1 },
+  { skin: 1, hair: 0, boot: 1, beard: 0.85, hairStyle: 5, h: 1.06, w: 1.05, d: 1.04, tape: 0 }, // Red GK
+  { skin: 0, hair: 2, boot: 2, beard: 0.45, hairStyle: 1, h: 1.07, w: 1.06, d: 1.05, tape: 0 }, // White GK
+  { skin: 4, hair: 0, boot: 4, beard: 0.0,  hairStyle: 2, h: 0.99, w: 1.00, d: 0.99, tape: 1 },
+  { skin: 1, hair: 3, boot: 0, beard: 0.85, hairStyle: 4, h: 1.03, w: 1.06, d: 1.03, tape: 0 },
+  { skin: 5, hair: 0, boot: 3, beard: 0.45, hairStyle: 0, h: 1.04, w: 1.05, d: 1.04, tape: 2 },
+  { skin: 2, hair: 4, boot: 5, beard: 0.0,  hairStyle: 3, h: 0.96, w: 0.95, d: 0.96, tape: 0 },
+  { skin: 0, hair: 1, boot: 6, beard: 0.45, hairStyle: 5, h: 1.01, w: 1.02, d: 1.00, tape: 1 },
+  { skin: 3, hair: 0, boot: 1, beard: 0.85, hairStyle: 1, h: 0.98, w: 1.01, d: 0.99, tape: 0 },
+  { skin: 4, hair: 5, boot: 2, beard: 0.0,  hairStyle: 2, h: 0.94, w: 0.93, d: 0.94, tape: 2 },
+  { skin: 1, hair: 2, boot: 4, beard: 0.45, hairStyle: 0, h: 0.97, w: 0.96, d: 0.97, tape: 1 },
+  { skin: 2, hair: 3, boot: 0, beard: 0.85, hairStyle: 4, h: 1.00, w: 0.99, d: 0.98, tape: 0 },
+  { skin: 5, hair: 0, boot: 5, beard: 0.45, hairStyle: 3, h: 1.02, w: 1.03, d: 1.02, tape: 1 },
+  { skin: 1, hair: 1, boot: 7, beard: 0.45, hairStyle: 0, h: 1.00, w: 0.99, d: 0.99, tape: 0 }, // Referee
+];
+
 let _assetPromise = null;
 let _cachedAsset = null;
+let _nextCharIndex = 0;
 const _pendingTeamKits = {
   red: { colorId: 'red', patternId: 'solid' },
   white: { colorId: 'white', patternId: 'solid' },
@@ -45,7 +101,17 @@ const _pendingTeamKits = {
  * 1024x1024 Uint8ClampedArray once (4x lighter than 2048x2048, immune to GPU canvas eviction).
  */
 async function extractBaseDiffusePixels(sourceTex) {
-  const img = sourceTex?.image;
+  if (!sourceTex) return null;
+
+  // Wait up to 2.5s if TextureLoader hasn't assigned sourceTex.image yet
+  let img = sourceTex.image;
+  if (!img) {
+    for (let attempt = 0; attempt < 125; attempt++) {
+      await new Promise((r) => setTimeout(r, 20));
+      img = sourceTex.image;
+      if (img) break;
+    }
+  }
   if (!img) return null;
 
   try {
@@ -206,33 +272,60 @@ function buildKitGeometryVariant(baseGeo, shortsTintHex) {
   return geo;
 }
 
-function attachJerseyPatternShader(mat, initialPatternCode, initialAccentRgb) {
+function attachPlayerAppearanceShader(
+  mat,
+  {
+    patternCode = 0,
+    accentRgb = [255, 255, 255],
+    skinTint = [1, 1, 1],
+    hairTint = [0.16, 0.12, 0.10],
+    bootTint = [0.2, 0.2, 0.22],
+    beardAmt = 0.0,
+    withPattern = false,
+  }
+) {
   const accentColor = new THREE.Color().setRGB(
-    initialAccentRgb[0] / 255,
-    initialAccentRgb[1] / 255,
-    initialAccentRgb[2] / 255,
+    accentRgb[0] / 255,
+    accentRgb[1] / 255,
+    accentRgb[2] / 255,
     THREE.SRGBColorSpace
   );
   const kitUniforms = {
-    uPatternType: { value: initialPatternCode },
+    uPatternType: { value: withPattern ? patternCode : 0 },
     uAccentColor: { value: accentColor },
+    uSkinTint: { value: new THREE.Vector3(skinTint[0], skinTint[1], skinTint[2]) },
+    uHairTint: { value: new THREE.Vector3(hairTint[0], hairTint[1], hairTint[2]) },
+    uBootTint: { value: new THREE.Vector3(bootTint[0], bootTint[1], bootTint[2]) },
+    uBeardAmt: { value: beardAmt },
   };
   mat.userData.kitUniforms = kitUniforms;
-  mat.customProgramCacheKey = () => 'mixamo-jersey-pattern-v1';
+  mat.customProgramCacheKey = () => 'mixamo-player-v2';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uPatternType = kitUniforms.uPatternType;
     shader.uniforms.uAccentColor = kitUniforms.uAccentColor;
+    shader.uniforms.uSkinTint = kitUniforms.uSkinTint;
+    shader.uniforms.uHairTint = kitUniforms.uHairTint;
+    shader.uniforms.uBootTint = kitUniforms.uBootTint;
+    shader.uniforms.uBeardAmt = kitUniforms.uBeardAmt;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vKitLocalPos;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvKitLocalPos = position;');
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nvarying vec3 vKitLocalPos;\nuniform float uPatternType;\nuniform vec3 uAccentColor;'
+        `#include <common>
+        varying vec3 vKitLocalPos;
+        uniform float uPatternType;
+        uniform vec3 uAccentColor;
+        uniform vec3 uSkinTint;
+        uniform vec3 uHairTint;
+        uniform vec3 uBootTint;
+        uniform float uBeardAmt;`
       )
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
+        // 1. 3D Jersey Pattern (Stripes / Hoops / Sash)
         if (uPatternType > 0.5 && vKitLocalPos.y > 0.94 && vKitLocalPos.y < 1.47 && abs(vKitLocalPos.x) < 0.235) {
           float patMask = 0.0;
           if (uPatternType < 1.5) {
@@ -248,6 +341,55 @@ function attachJerseyPatternShader(mat, initialPatternCode, initialAccentRgb) {
           patMask *= yEdge * xEdge;
           float luma = clamp(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)) * 1.45 + 0.22, 0.42, 1.15);
           diffuseColor.rgb = mix(diffuseColor.rgb, uAccentColor * luma, patMask * 0.92);
+        }
+
+        // 2. Per-player Hair Color (crown & back of head)
+        if (vKitLocalPos.y > 1.55) {
+          float maxC = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
+          float isDarkHair = (1.0 - smoothstep(0.18, 0.36, maxC)) * smoothstep(1.55, 1.62, vKitLocalPos.y);
+          if (isDarkHair > 0.02) {
+            float hairShade = clamp(maxC * 2.8 + 0.35, 0.42, 1.15);
+            diffuseColor.rgb = mix(diffuseColor.rgb, uHairTint * hairShade, isDarkHair * 0.92);
+          }
+        }
+
+        // 3. Per-player Skin Tone (head, neck, arms, legs - excludes jersey/shorts/socks)
+        {
+          float inSkinZone = step(0.14, vKitLocalPos.y) * (
+            step(1.43, vKitLocalPos.y) +
+            step(0.22, abs(vKitLocalPos.x)) * step(0.88, vKitLocalPos.y) * step(vKitLocalPos.y, 1.38) +
+            step(0.38, vKitLocalPos.y) * step(vKitLocalPos.y, 0.62)
+          );
+          if (inSkinZone > 0.5) {
+            float r = diffuseColor.r;
+            float g = diffuseColor.g;
+            float b = diffuseColor.b;
+            float skinLike = smoothstep(0.22, 0.36, r)
+              * smoothstep(0.03, 0.12, r - b)
+              * (1.0 - smoothstep(0.28, 0.42, r - g))
+              * smoothstep(0.12, 0.24, g);
+            if (skinLike > 0.05) {
+              diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * uSkinTint, skinLike * 0.9);
+            }
+          }
+        }
+
+        // 4. Optional Facial Hair / Beard Stubble on lower jaw
+        if (uBeardAmt > 0.05 && vKitLocalPos.y > 1.50 && vKitLocalPos.y < 1.595 && vKitLocalPos.z > 0.06 && abs(vKitLocalPos.x) < 0.078) {
+          float by = smoothstep(1.50, 1.52, vKitLocalPos.y) * smoothstep(1.595, 1.565, vKitLocalPos.y);
+          float bx = smoothstep(0.078, 0.048, abs(vKitLocalPos.x));
+          float bz = smoothstep(0.06, 0.11, vKitLocalPos.z);
+          float bMask = by * bx * bz * uBeardAmt * 0.58;
+          diffuseColor.rgb = mix(diffuseColor.rgb, uHairTint * 0.72, bMask);
+        }
+
+        // 5. Per-player Boot Color (cleats below ankle)
+        if (vKitLocalPos.y < 0.135) {
+          float bootMask = smoothstep(0.135, 0.10, vKitLocalPos.y) * smoothstep(0.012, 0.03, vKitLocalPos.y);
+          if (bootMask > 0.02) {
+            float bootShade = clamp(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * 2.2 + 0.42, 0.45, 1.12);
+            diffuseColor.rgb = mix(diffuseColor.rgb, uBootTint * bootShade, bootMask * 0.88);
+          }
         }`
       );
   };
@@ -292,9 +434,34 @@ export function loadGlbPlayerAsset() {
       loader.load(url, resolve, undefined, reject);
     });
 
+  // Base FBX carries embedded diffuse texture loaded asynchronously via TextureLoader -> wait for LoadingManager!
+  const loadBaseFbxWithTextures = (url) =>
+    new Promise((resolve, reject) => {
+      const manager = new THREE.LoadingManager();
+      let parsed = null;
+      let texturesReady = false;
+      const tryFinish = () => {
+        if (parsed && texturesReady) resolve(parsed);
+      };
+      manager.onLoad = () => {
+        texturesReady = true;
+        tryFinish();
+      };
+      const baseLoader = new FBXLoader(manager);
+      baseLoader.load(
+        url,
+        (obj) => {
+          parsed = obj;
+          tryFinish();
+        },
+        undefined,
+        reject
+      );
+    });
+
   _assetPromise = (async () => {
     const [baseFbx, ...animFbxList] = await Promise.all([
-      loadFbx(MIXAMO_BASE_URL),
+      loadBaseFbxWithTextures(MIXAMO_BASE_URL),
       ...Object.entries(MIXAMO_ANIM_URLS).map(async ([name, url]) => {
         try {
           const obj = await loadFbx(url);
@@ -321,20 +488,6 @@ export function loadGlbPlayerAsset() {
     }
     const basePixels = await extractBaseDiffusePixels(baseMap);
 
-    const makeMat = (kitVariant, customRgb = null, withPattern = false, patternCode = 0, accentRgb = [255, 255, 255]) => {
-      const mat = new THREE.MeshStandardMaterial({
-        map: buildKitDiffuseTexture(baseMap, basePixels, kitVariant, customRgb),
-        roughness: 0.86,
-        metalness: 0.06,
-        envMapIntensity: 0.65,
-        vertexColors: true,
-      });
-      if (withPattern) {
-        attachJerseyPatternShader(mat, patternCode, accentRgb);
-      }
-      return mat;
-    };
-
     const redCfg = getKitColor(_pendingTeamKits.red.colorId);
     const redPat = getKitPattern(_pendingTeamKits.red.patternId);
     const whiteCfg = getKitColor(_pendingTeamKits.white.colorId);
@@ -349,13 +502,15 @@ export function loadGlbPlayerAsset() {
       ref: buildKitGeometryVariant(baseGeo, 0x16181c),
     };
 
-    const materials = {
-      red: makeMat('red', redCfg.id === 'red' ? null : redCfg.rgb, true, redPat.code, redCfg.accentRgb),
-      white: makeMat('white', whiteCfg.rgb, true, whitePat.code, whiteCfg.accentRgb),
-      gk_white: makeMat('gk_white'),
-      gk_red: makeMat('gk_red'),
-      ref: makeMat('ref'),
+    const kitMaps = {
+      red: redCfg.id === 'red' ? baseMap : buildKitDiffuseTexture(baseMap, basePixels, 'red', redCfg.rgb),
+      white: whiteCfg.id === 'red' ? baseMap : buildKitDiffuseTexture(baseMap, basePixels, 'white', whiteCfg.rgb),
+      gk_white: buildKitDiffuseTexture(baseMap, basePixels, 'gk_white'),
+      gk_red: buildKitDiffuseTexture(baseMap, basePixels, 'gk_red'),
+      ref: buildKitDiffuseTexture(baseMap, basePixels, 'ref'),
     };
+
+    const teamMaterials = { red: [], white: [] };
 
     const clips = {};
     animFbxList.forEach(([name, clip]) => {
@@ -367,7 +522,8 @@ export function loadGlbPlayerAsset() {
       templateRoot: baseFbx,
       clips,
       geometries,
-      materials,
+      kitMaps,
+      teamMaterials,
       baseMap,
       basePixels,
     };
@@ -395,47 +551,155 @@ export function updateTeamGlbKit(teamKey, colorId, patternId) {
 
   const kitColor = getKitColor(colorId);
   const kitPattern = getKitPattern(patternId);
-  const mat = _cachedAsset.materials[teamKey];
   const geo = _cachedAsset.geometries[teamKey];
-  if (!mat || !geo) return;
+  if (!geo) return;
 
-  const prevMap = mat.map;
-  const nextMap = buildKitDiffuseTexture(
-    _cachedAsset.baseMap,
-    _cachedAsset.basePixels,
-    teamKey,
-    kitColor.id === 'red' ? null : kitColor.rgb
-  );
-  mat.map = nextMap;
-  mat.needsUpdate = true;
+  const prevMap = _cachedAsset.kitMaps[teamKey];
+  const nextMap = kitColor.id === 'red'
+    ? _cachedAsset.baseMap
+    : buildKitDiffuseTexture(_cachedAsset.baseMap, _cachedAsset.basePixels, teamKey, kitColor.rgb);
+  _cachedAsset.kitMaps[teamKey] = nextMap;
+
+  const mats = _cachedAsset.teamMaterials[teamKey] || [];
+  mats.forEach((mat) => {
+    mat.map = nextMap;
+    mat.needsUpdate = true;
+    if (mat.userData.kitUniforms) {
+      mat.userData.kitUniforms.uPatternType.value = kitPattern.code;
+      mat.userData.kitUniforms.uAccentColor.value.setRGB(
+        kitColor.accentRgb[0] / 255,
+        kitColor.accentRgb[1] / 255,
+        kitColor.accentRgb[2] / 255,
+        THREE.SRGBColorSpace
+      );
+    }
+  });
+
   if (prevMap && prevMap !== _cachedAsset.baseMap && prevMap !== nextMap) {
     prevMap.dispose?.();
-  }
-
-  if (mat.userData.kitUniforms) {
-    mat.userData.kitUniforms.uPatternType.value = kitPattern.code;
-    mat.userData.kitUniforms.uAccentColor.value.setRGB(
-      kitColor.accentRgb[0] / 255,
-      kitColor.accentRgb[1] / 255,
-      kitColor.accentRgb[2] / 255,
-      THREE.SRGBColorSpace
-    );
   }
 
   applyShortsVertexTint(geo, kitColor.shortsHex);
 }
 
+let _accGeoPool = null;
+function getAccessoryGeoPool() {
+  if (_accGeoPool) return _accGeoPool;
+  _accGeoPool = {
+    quiff: new THREE.SphereGeometry(0.068, 12, 9),
+    afro: new THREE.SphereGeometry(0.118, 12, 10),
+    bun: new THREE.SphereGeometry(0.044, 10, 8),
+    flatTop: new THREE.CylinderGeometry(0.088, 0.095, 0.055, 12),
+    headband: new THREE.TorusGeometry(0.104, 0.014, 8, 22),
+    wristTape: new THREE.CylinderGeometry(0.036, 0.034, 0.048, 10),
+    armband: new THREE.CylinderGeometry(0.064, 0.062, 0.058, 12),
+  };
+  return _accGeoPool;
+}
+
+function attachMixamoAccessories(bones, profile, { team, number, isGK }) {
+  const g = getAccessoryGeoPool();
+  const hTint = HAIR_TINTS[profile.hair % HAIR_TINTS.length];
+  const hairColor = new THREE.Color(hTint[0], hTint[1], hTint[2]);
+  const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.78, metalness: 0.04 });
+
+  const headBone = bones.mixamorigHead;
+  if (headBone) {
+    if (profile.hairStyle === 1) {
+      // Swept quiff / pompadour crest
+      const quiff = new THREE.Mesh(g.quiff, hairMat);
+      quiff.scale.set(1.15, 0.72, 1.38);
+      quiff.position.set(0.0, 0.275, 0.095);
+      quiff.rotation.x = -0.22;
+      headBone.add(quiff);
+    } else if (profile.hairStyle === 2) {
+      // Full curly afro crown
+      const afro = new THREE.Mesh(g.afro, hairMat);
+      afro.scale.set(1.06, 0.92, 1.04);
+      afro.position.set(0.0, 0.235, 0.045);
+      headBone.add(afro);
+    } else if (profile.hairStyle === 3) {
+      // Athletic sports headband + back hair volume
+      const bandColor = team === 'red' ? 0xf4f6f8 : team === 'white' ? 0x1e293b : 0xfacc15;
+      const bandMat = new THREE.MeshStandardMaterial({ color: bandColor, roughness: 0.72 });
+      const band = new THREE.Mesh(g.headband, bandMat);
+      band.rotation.x = Math.PI * 0.5 - 0.14;
+      band.scale.set(0.98, 1.06, 1.0);
+      band.position.set(0.0, 0.215, 0.072);
+      headBone.add(band);
+    } else if (profile.hairStyle === 4) {
+      // Top-knot / man bun at upper back of skull
+      const bun = new THREE.Mesh(g.bun, hairMat);
+      bun.scale.set(1.0, 0.92, 1.15);
+      bun.position.set(0.0, 0.245, -0.055);
+      headBone.add(bun);
+    } else if (profile.hairStyle === 5) {
+      // High-fade flat top
+      const top = new THREE.Mesh(g.flatTop, hairMat);
+      top.position.set(0.0, 0.272, 0.062);
+      headBone.add(top);
+    }
+  }
+
+  // Captain armband on left upper arm (#4 or #8)
+  if (!isGK && team !== 'ref' && (number === 4 || (team === 'red' && number === 8)) && bones.mixamorigLeftArm) {
+    const capMat = new THREE.MeshStandardMaterial({ color: 0xf2c92b, roughness: 0.52 });
+    const band = new THREE.Mesh(g.armband, capMat);
+    band.position.set(0, 0.13, 0);
+    bones.mixamorigLeftArm.add(band);
+  }
+
+  // Athletic white wrist tape on right or left forearm
+  if (!isGK && team !== 'ref' && profile.tape > 0) {
+    const tapeMat = new THREE.MeshStandardMaterial({ color: 0xf4f5f2, roughness: 0.8 });
+    const targetFore = profile.tape === 1 ? bones.mixamorigRightForeArm : bones.mixamorigLeftForeArm;
+    if (targetFore) {
+      const tape = new THREE.Mesh(g.wristTape, tapeMat);
+      tape.position.set(0, 0.20, 0);
+      targetFore.add(tape);
+    }
+  }
+}
+
 /**
  * Instantiates a live Mixamo-rigged character with independent AnimationMixer,
- * smooth crossfading between motion-captured football clips, and procedural overrides
- * for special football states (GK dive/catch/jump, throw-in, referee signal, slide tackle).
+ * unique character profile (1 of 22 distinct appearances), smooth crossfading,
+ * and procedural overrides for special football states.
  */
-export function createMixamoPlayerInstance(asset, { team, isGK }) {
+export function createMixamoPlayerInstance(asset, { team, isGK, number = 0 }) {
   const kitKey = team === 'ref' ? 'ref' : (isGK ? (team === 'red' ? 'gk_red' : 'gk_white') : team);
   const geo = asset.geometries[kitKey] || asset.geometries.red;
-  const mat = asset.materials[kitKey] || asset.materials.red;
+  const map = asset.kitMaps[kitKey] || asset.kitMaps.red;
+
+  const charIdx = team === 'ref' ? 21 : (_nextCharIndex++ % 21);
+  const profile = CHARACTER_PROFILES[charIdx] || CHARACTER_PROFILES[0];
+
+  const isTeamOutfield = kitKey === 'red' || kitKey === 'white';
+  const kitCfg = isTeamOutfield ? getKitColor(_pendingTeamKits[kitKey].colorId) : null;
+  const kitPat = isTeamOutfield ? getKitPattern(_pendingTeamKits[kitKey].patternId) : null;
+
+  const mat = new THREE.MeshStandardMaterial({
+    map,
+    roughness: 0.86,
+    metalness: 0.06,
+    envMapIntensity: 0.65,
+    vertexColors: true,
+  });
+  attachPlayerAppearanceShader(mat, {
+    patternCode: kitPat ? kitPat.code : 0,
+    accentRgb: kitCfg ? kitCfg.accentRgb : [255, 255, 255],
+    skinTint: SKIN_TINTS[profile.skin % SKIN_TINTS.length],
+    hairTint: HAIR_TINTS[profile.hair % HAIR_TINTS.length],
+    bootTint: BOOT_TINTS[profile.boot % BOOT_TINTS.length],
+    beardAmt: profile.beard,
+    withPattern: isTeamOutfield,
+  });
+  if (isTeamOutfield && asset.teamMaterials[kitKey]) {
+    asset.teamMaterials[kitKey].push(mat);
+  }
 
   const container = SkeletonUtils.clone(asset.templateRoot);
+  container.scale.set(profile.w, profile.h, profile.d);
   let skinnedMesh = null;
   const bones = {};
 
@@ -452,6 +716,8 @@ export function createMixamoPlayerInstance(asset, { team, isGK }) {
       bones[obj.name] = obj;
     }
   });
+
+  attachMixamoAccessories(bones, profile, { team, number, isGK });
 
   const mixer = new THREE.AnimationMixer(container);
   const actions = {};

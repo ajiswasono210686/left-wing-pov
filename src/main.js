@@ -2713,6 +2713,14 @@ function updateAI(dt) {
       return;
     }
 
+    // During goal celebration, stand firmly planted in place (no sliding across the grass!)
+    if (t.celebrationMode > 0) {
+      t.vx *= Math.max(0, 1 - dt * 12);
+      t.vz *= Math.max(0, 1 - dt * 12);
+      t.updateAnimation(dt, 0, ball.pos);
+      return;
+    }
+
     // Dynamic off-the-ball pace: walk when far/relaxed, jog in shape, sprint hard on runs & pressing!
     const waveX = Math.sin(elapsed * 0.85 + idx * 1.4) * 3.8;
     const waveZ = Math.cos(elapsed * 0.72 + idx * 1.1) * 3.2;
@@ -3032,6 +3040,14 @@ function updateAI(dt) {
       }
 
       o.updateAnimation(dt, Math.hypot(o.vx, o.vz), ball.pos);
+      return;
+    }
+
+    // During goal celebration, stand firmly planted in place (no sliding across the grass!)
+    if (o.celebrationMode > 0) {
+      o.vx *= Math.max(0, 1 - dt * 12);
+      o.vz *= Math.max(0, 1 - dt * 12);
+      o.updateAnimation(dt, 0, ball.pos);
       return;
     }
 
