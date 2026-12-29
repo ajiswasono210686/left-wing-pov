@@ -1413,8 +1413,8 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
           const diveName = this.diveDir < 0
             ? (mx.actions.gk_dive_l ? 'gk_dive_l' : 'gk_dive_r')
             : (mx.actions.gk_dive_r ? 'gk_dive_r' : 'gk_dive_l');
-          mx.fadeTo(diveName, 0.08, triggeredDive);
-          mx.actions[diveName].timeScale = 1.45;
+          mx.fadeTo(diveName, 0.06, triggeredDive);
+          mx.actions[diveName].timeScale = 1.85;
         } else if (useMixamoBlock) {
           mx.fadeTo('gk_block', 0.1, triggeredJump);
           mx.actions.gk_block.timeScale = 1.35;

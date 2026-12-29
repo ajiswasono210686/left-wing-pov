@@ -2391,7 +2391,7 @@ function updateRestart(dt) {
       const distGoal = Math.hypot(r.x, PITCH.halfL - r.z);
       if (team === 'white' && distGoal < 34) {
         const corner = (Math.random() > 0.5 ? 1 : -1) * (2.0 + Math.random() * 1.2);
-        aiKickBall(taker, corner, PITCH.halfL + 1.5, (24.5 + Math.random() * 5.5) * 1.5, 3.2 + Math.random() * 1.4, -corner * 1.4);
+        aiKickBall(taker, corner, PITCH.halfL + 1.5, (24.5 + Math.random() * 5.5) * 1.08, 3.2 + Math.random() * 1.4, -corner * 1.4);
       } else {
         const dirZ = team === 'red' ? -1 : 1;
         const target = mates.find((m) => m !== taker && m.role !== 'gk' && (team === 'red' ? m.root.position.z < r.z - 5 : m.root.position.z > r.z + 5));
@@ -2402,7 +2402,7 @@ function updateRestart(dt) {
     } else if (r.type === 'penalty' && taker) {
       // White Penalty Kick into left or right corner!
       const corner = (Math.random() > 0.5 ? 1 : -1) * (2.1 + Math.random() * 1.2);
-      aiKickBall(taker, corner, PITCH.halfL + 1.5, (25.5 + Math.random() * 5.5) * 1.5, 1.1 + Math.random() * 1.4, -corner * 0.6);
+      aiKickBall(taker, corner, PITCH.halfL + 1.5, (25.5 + Math.random() * 5.5) * 1.08, 1.1 + Math.random() * 1.4, -corner * 0.6);
     } else if (r.type === 'kickoff' && taker) {
       // Conceding team takes center kickoff cleanly back to a supporting midfielder
       const receiver = mates.find((m) => m.role === 'cam' || m.role === 'cm') || mates[0];
@@ -2573,10 +2573,10 @@ function updateAI(dt) {
         t.vz = THREE.MathUtils.lerp(t.vz, (t.homeZ - t.root.position.z) * 3.0, dt * 5.0);
         t.root.position.x += t.vx * dt;
         t.root.position.z += t.vz * dt;
-        // Pre-trigger diving save right before ball arrives if shot is headed to the corner!
-        if (timeToRedGoal < 0.36 && Math.abs(dx) > 1.05 && t.diveTimer <= 0 && ball.pos.y < 2.8) {
+        // Pre-trigger diving save well before ball arrives if shot is headed to the corner!
+        if (timeToRedGoal < 0.58 && Math.abs(dx) > 0.9 && t.diveTimer <= 0 && ball.pos.y < 2.8) {
           t.diveDir = predX > t.root.position.x ? 1 : -1;
-          t.diveTimer = 0.65;
+          t.diveTimer = 0.68;
         }
       } else if (looseInSixYard && state.goalFreezeTimer <= 0) {
         const rdx = THREE.MathUtils.clamp(ball.pos.x, -7.5, 7.5) - t.root.position.x;
@@ -2629,7 +2629,7 @@ function updateAI(dt) {
             audio.playKick(0.6);
             showBanner('KEEPER PUNCH', 'Red keeper punches clear', 1.15);
           }
-        } else if (ballSpeed < 22 && Math.random() < 0.74) {
+        } else if ((ballSpeed < 28 && Math.abs(ball.pos.x - t.root.position.x) < 1.25 && Math.random() < 0.82) || (ballSpeed < 22 && Math.random() < 0.74)) {
           ball.carrier = t;
           ball.lastTouchTeam = 'red';
           t.gkCatchStyle = ball.pos.y < 0.75 ? 'scoop' : 'catch';
@@ -2640,16 +2640,18 @@ function updateAI(dt) {
         } else if (ballSpeed < 14) {
           gkClearOrPass(t, 'red');
         } else {
-          t.diveDir = ball.pos.x > t.root.position.x ? 1 : -1;
-          t.diveTimer = 0.65;
-          ball.vel.z = -Math.min(18, Math.abs(ball.vel.z) * 0.42);
-          ball.vel.x += (ball.pos.x > t.root.position.x ? 1 : -1) * 5.5;
-          ball.vel.y = 3.0;
+          // Deflect wide toward the wing/corner (never straight back to the striker's feet!)
+          const parrySide = ball.pos.x >= t.root.position.x ? 1 : -1;
+          t.diveDir = parrySide;
+          if (t.diveTimer <= 0) t.diveTimer = 0.65;
+          ball.vel.x = parrySide * (12.5 + Math.random() * 5.0);
+          ball.vel.z = -(5.5 + Math.random() * 4.5);
+          ball.vel.y = 3.8 + Math.random() * 2.2;
           ball.carrier = null;
-          ball.aiTouchLock = 0.3;
+          ball.aiTouchLock = 0.55;
           audio.playKick(0.6);
           audio.playCrowdSave();
-          showBanner('KEEPER SAVE', 'Red keeper denies WHT', 1.2);
+          showBanner('KEEPER SAVE', 'Red keeper tips it wide', 1.2);
         }
       }
 
@@ -2760,11 +2762,11 @@ function updateAI(dt) {
       const readyToPass = t.passHoldTimer <= 0 || ball.userCalledPass;
 
       if (readyToPass) {
-        // 1. Shoot on goal: high chance (~78%) of strong 1.5x strikes (75% of previous 2x)!
+        // 1. Shoot on goal: crisp realistic pro shot speeds (~26-37 m/s on hard strikes)
         if (!ball.userCalledPass && t.root.position.z < -30 && Math.abs(t.root.position.x) < 17) {
           const aimCorner = (Math.random() > 0.5 ? 1 : -1) * (1.5 + Math.random() * 1.7);
           const isHard = Math.random() < 0.78;
-          const sSpeed = (isHard ? 24.5 + Math.random() * 10.0 : 15.0 + Math.random() * 6.5) * 1.5;
+          const sSpeed = (isHard ? 24.5 + Math.random() * 10.0 : 15.0 + Math.random() * 6.5) * 1.08;
           const sLoft = isHard ? 1.8 + Math.random() * 2.3 : 0.8 + Math.random() * 1.4;
           aiKickBall(t, aimCorner, -PITCH.halfL - 1.5, sSpeed, sLoft, aimCorner * -(0.7 + Math.random() * 1.0));
         } else {
@@ -2924,10 +2926,10 @@ function updateAI(dt) {
         o.vz = THREE.MathUtils.lerp(o.vz, (o.homeZ - o.root.position.z) * 3.0, dt * 5.0);
         o.root.position.x += o.vx * dt;
         o.root.position.z += o.vz * dt;
-        // Pre-trigger diving save right before ball arrives if shot is headed to the corner!
-        if (timeToWhiteGoal < 0.36 && Math.abs(dx) > 1.05 && o.diveTimer <= 0 && ball.pos.y < 2.8) {
+        // Pre-trigger diving save well before ball arrives if shot is headed to the corner!
+        if (timeToWhiteGoal < 0.58 && Math.abs(dx) > 0.9 && o.diveTimer <= 0 && ball.pos.y < 2.8) {
           o.diveDir = predX > o.root.position.x ? -1 : 1;
-          o.diveTimer = 0.65;
+          o.diveTimer = 0.68;
         }
       } else if (looseInSixYard && state.goalFreezeTimer <= 0) {
         const rdx = THREE.MathUtils.clamp(ball.pos.x, -7.5, 7.5) - o.root.position.x;
@@ -2980,7 +2982,7 @@ function updateAI(dt) {
             audio.playKick(0.65);
             showBanner('KEEPER PUNCH', 'White keeper punches clear', 1.2);
           }
-        } else if (ballSpeed < 22 && Math.random() < 0.74) {
+        } else if ((ballSpeed < 28 && Math.abs(ball.pos.x - o.root.position.x) < 1.25 && Math.random() < 0.82) || (ballSpeed < 22 && Math.random() < 0.74)) {
           ball.carrier = o;
           ball.lastTouchTeam = 'white';
           o.gkCatchStyle = ball.pos.y < 0.75 ? 'scoop' : 'catch';
@@ -2991,16 +2993,18 @@ function updateAI(dt) {
         } else if (ballSpeed < 14) {
           gkClearOrPass(o, 'white');
         } else {
-          o.diveDir = ball.pos.x > o.root.position.x ? -1 : 1;
-          o.diveTimer = 0.65;
-          ball.vel.z = Math.min(18, Math.abs(ball.vel.z) * 0.45);
-          ball.vel.x += (ball.pos.x > o.root.position.x ? 1 : -1) * 6.5;
-          ball.vel.y = 3.2;
+          // Deflect wide toward the wing/corner (never straight back to the striker's feet!)
+          const parrySide = ball.pos.x >= o.root.position.x ? 1 : -1;
+          o.diveDir = -parrySide;
+          if (o.diveTimer <= 0) o.diveTimer = 0.65;
+          ball.vel.x = parrySide * (12.5 + Math.random() * 5.0);
+          ball.vel.z = 5.5 + Math.random() * 4.5;
+          ball.vel.y = 3.8 + Math.random() * 2.2;
           ball.carrier = null;
-          ball.aiTouchLock = 0.3;
+          ball.aiTouchLock = 0.55;
           audio.playKick(0.65);
           audio.playCrowdSave();
-          showBanner('SAVED', 'Keeper got a hand to it', 1.3);
+          showBanner('SAVED', 'Keeper tips it wide', 1.3);
         }
       }
 
@@ -3117,12 +3121,12 @@ function updateAI(dt) {
       const inShootingZone = o.root.position.z > 28 && Math.abs(o.root.position.x) < 18.5;
       const inCrossingZone = o.root.position.z > 29 && Math.abs(o.root.position.x) >= 15.5;
 
-      // 1. Shoot on South Goal: high chance (~78%) of strong 1.5x strikes (75% of previous 2x)!
+      // 1. Shoot on South Goal: crisp realistic pro shot speeds (~26-37 m/s on hard strikes)
       if (inShootingZone && (o.passHoldTimer <= 0.12 || o.root.position.z > 35.5)) {
         const cornerSign = o.root.position.x > 0 ? -1 : 1;
         const aimCorner = (Math.random() < 0.7 ? cornerSign : -cornerSign) * (1.55 + Math.random() * 1.65);
         const isHard = Math.random() < 0.78;
-        const shotSpeed = (isHard ? 24.5 + Math.random() * 10.0 : 15.0 + Math.random() * 6.5) * 1.5;
+        const shotSpeed = (isHard ? 24.5 + Math.random() * 10.0 : 15.0 + Math.random() * 6.5) * 1.08;
         const shotLoft = isHard ? 1.8 + Math.random() * 2.3 : 0.8 + Math.random() * 1.4;
         aiKickBall(o, aimCorner, PITCH.halfL + 1.8, shotSpeed, shotLoft, aimCorner * -(0.7 + Math.random() * 1.0));
       } else if (inCrossingZone && o.passHoldTimer <= 0) {
