@@ -12,7 +12,7 @@ import {
 import {
   loadGlbPlayerAsset,
   getLoadedGlbPlayerAsset,
-  createGlbSkinnedInstance,
+  createMixamoPlayerInstance,
   GLB_L_THIGH,
   GLB_L_SHIN,
   GLB_SOLE_DEPTH,
@@ -1349,6 +1349,115 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
       st.phase += dt * cadence * TAU * (backward ? -1 : 1);
       st.time += dt;
 
+      // ---- Mixamo Motion-Capture Skeleton Update ----
+      if (a.isMixamo && a.mixamo) {
+        const mx = a.mixamo;
+        const triggeredKick = this.kickTimer > (st.prevKick || 0) + 0.01;
+        st.prevKick = this.kickTimer;
+        if (this.kickTimer > 0) this.kickTimer = Math.max(0, this.kickTimer - dt);
+
+        const triggeredHeader = this.headerTimer > (st.prevHeader || 0) + 0.01;
+        st.prevHeader = this.headerTimer;
+        if (this.headerTimer > 0) this.headerTimer = Math.max(0, this.headerTimer - dt);
+
+        if (this.headerTimer > 0 && mx.actions.header) {
+          mx.fadeTo('header', 0.08, triggeredHeader);
+          mx.actions.header.timeScale = 1.65;
+        } else if (this.kickTimer > 0 && (mx.actions.kick || mx.actions.pass)) {
+          const kName = speed > 3.2 && mx.actions.kick ? 'kick' : 'pass';
+          mx.fadeTo(kName, 0.08, triggeredKick);
+          mx.actions[kName].timeScale = 1.85;
+        } else if (this.celebrationMode > 0 && (mx.actions.victory || mx.actions.cheering)) {
+          const cName = (this.celebrationMode % 2 === 1 && mx.actions.victory) ? 'victory' : 'cheering';
+          mx.fadeTo(cName, 0.2, false);
+          mx.actions[cName].timeScale = 1.0;
+        } else if (speed >= 4.8 && mx.actions.run) {
+          mx.fadeTo('run', 0.16, false);
+          mx.actions.run.timeScale = clamp(speed / 6.8, 0.8, 1.38);
+        } else if (speed >= 0.55 && mx.actions.jog) {
+          mx.fadeTo('jog', 0.18, false);
+          mx.actions.jog.timeScale = clamp(speed / 3.4, 0.65, 1.35);
+        } else {
+          const idleName = isGK && mx.actions.gk_idle ? 'gk_idle' : 'idle';
+          mx.fadeTo(idleName, 0.22, false);
+          if (mx.actions[idleName]) mx.actions[idleName].timeScale = 1.0;
+        }
+
+        mx.mixer.update(dt);
+
+        // Post-mixer procedural bone overrides for special football moments
+        const b = mx.bones;
+        const lArm = b.mixamorigLeftArm;
+        const rArm = b.mixamorigRightArm;
+        const lFore = b.mixamorigLeftForeArm;
+        const rFore = b.mixamorigRightForeArm;
+        const neck = b.mixamorigNeck;
+
+        if (neck && ballWorldPos) {
+          const toBall = Math.atan2(ballWorldPos.x - p.x, ballWorldPos.z - p.z);
+          const rel = clamp(wrapAngle(toBall - st.yaw), -0.85, 0.85);
+          neck.rotation.y += rel * 0.45;
+        }
+
+        if (this.holdingBall && lArm && rArm && lFore && rFore) {
+          lArm.rotation.set(0.65, 0.25, 0.55);
+          rArm.rotation.set(0.65, -0.25, -0.55);
+          lFore.rotation.set(0, 1.15, 0);
+          rFore.rotation.set(0, -1.15, 0);
+        } else if (this.holdingBallOverhead && lArm && rArm && lFore && rFore) {
+          lArm.rotation.set(-0.35, 0, -1.35);
+          rArm.rotation.set(-0.35, 0, 1.35);
+          lFore.rotation.set(0, 0.45, 0);
+          rFore.rotation.set(0, -0.45, 0);
+        } else if (this.refSignalTimer > 0) {
+          this.refSignalTimer = Math.max(0, this.refSignalTimer - dt);
+          if (rArm && rFore) {
+            rArm.rotation.set(0, 0, 1.25);
+            rFore.rotation.set(0, -0.15, 0);
+          }
+        }
+
+        if (this.gkJumpTimer > 0) {
+          this.gkJumpTimer = Math.max(0, this.gkJumpTimer - dt);
+          const arc = Math.sin(clamp(1 - this.gkJumpTimer / 0.58, 0, 1) * Math.PI);
+          body.position.y = arc * 0.68;
+          if (lArm && rArm) {
+            lArm.rotation.set(0, 0, -1.4 * arc);
+            rArm.rotation.set(0, 0, 1.4 * arc);
+          }
+          return;
+        }
+
+        if (this.diveTimer > 0) {
+          this.diveTimer = Math.max(0, this.diveTimer - dt);
+          const amt = Math.sin((1 - this.diveTimer / 0.65) * Math.PI);
+          body.rotation.z = this.diveDir * 1.35 * amt;
+          body.position.x = -this.diveDir * 0.85 * amt;
+          body.position.y = 0.25 * amt;
+          if (lArm && rArm) {
+            lArm.rotation.set(0, 0, -1.35 * amt);
+            rArm.rotation.set(0, 0, 1.35 * amt);
+          }
+          return;
+        }
+
+        if (this.tackleTimer > 0) {
+          this.tackleTimer = Math.max(0, this.tackleTimer - dt);
+          const tt = Math.sin((this.tackleTimer / 0.52) * Math.PI);
+          body.rotation.x = -0.78 * tt;
+          body.position.y = -0.35 * tt;
+          return;
+        }
+
+        const targetRoll = clamp(-st.yawRate * speed * 0.024, -0.24, 0.24);
+        st.roll += (targetRoll - st.roll) * Math.min(1, dt * 7);
+        body.rotation.x = lerp(body.rotation.x, 0, Math.min(1, dt * 10));
+        body.rotation.z = st.roll;
+        body.position.x = lerp(body.position.x, 0, Math.min(1, dt * 8));
+        body.position.y = lerp(body.position.y, 0, Math.min(1, dt * 8));
+        return;
+      }
+
       const phiL = st.phase;
       const phiR = st.phase + Math.PI;
 
@@ -1672,28 +1781,14 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
   };
 
   const attachGlb = (asset) => {
-    if (!asset || active.isGlb) return;
-    const inst = createGlbSkinnedInstance(asset, { team, isGK });
+    if (!asset || active.isMixamo) return;
+    const inst = createMixamoPlayerInstance(asset, { team, isGK });
     body.remove(hips);
     body.add(inst.container);
     active = {
-      hips: inst.hips,
-      spine: inst.spine,
-      neck: inst.neck,
-      leftArm: inst.leftArm,
-      rightArm: inst.rightArm,
-      leftLeg: inst.leftLeg,
-      rightLeg: inst.rightLeg,
-      torso: null,
-      isGlb: true,
+      mixamo: inst,
+      isMixamo: true,
     };
-    rig.hips = inst.hips;
-    rig.spine = inst.spine;
-    rig.neck = inst.neck;
-    rig.leftArm = inst.leftArm;
-    rig.rightArm = inst.rightArm;
-    rig.leftLeg = inst.leftLeg;
-    rig.rightLeg = inst.rightLeg;
   };
 
   const readyAsset = getLoadedGlbPlayerAsset();
