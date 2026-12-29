@@ -1365,51 +1365,69 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
 
         if (this.holdingBall && (mx.actions.gk_catch || mx.actions.gk_scoop)) {
           const catchName = this.gkCatchStyle === 'scoop' && mx.actions.gk_scoop ? 'gk_scoop' : 'gk_catch';
-          mx.fadeTo(catchName, 0.1, startedHold);
-          if (mx.actions[catchName]) mx.actions[catchName].timeScale = 1.35;
+          mx.fadeTo(catchName, 0.14, startedHold);
+          if (mx.actions[catchName]) mx.actions[catchName].timeScale = 1.2;
         } else if (this.headerTimer > 0 && mx.actions.header) {
-          mx.fadeTo('header', 0.08, triggeredHeader);
-          mx.actions.header.timeScale = 1.65;
+          mx.fadeTo('header', 0.12, triggeredHeader);
+          mx.actions.header.timeScale = 1.4;
         } else if (this.kickTimer > 0 && (mx.actions.kick || mx.actions.pass)) {
           const kName = speed > 3.2 && mx.actions.kick ? 'kick' : 'pass';
-          mx.fadeTo(kName, 0.08, triggeredKick);
-          mx.actions[kName].timeScale = 1.85;
+          mx.fadeTo(kName, 0.14, triggeredKick);
+          mx.actions[kName].timeScale = 1.35;
         } else if (this.celebrationMode > 0 && (mx.actions.victory || mx.actions.cheering)) {
           const cName = (this.celebrationMode % 2 === 1 && mx.actions.victory) ? 'victory' : 'cheering';
-          mx.fadeTo(cName, 0.2, false);
+          mx.fadeTo(cName, 0.25, false);
           mx.actions[cName].timeScale = 1.0;
-        } else if (speed >= 4.8 && mx.actions.run) {
-          mx.fadeTo('run', 0.16, false);
-          mx.actions.run.timeScale = clamp(speed / 6.2, 0.85, 1.55);
-        } else if (speed >= 2.1 && mx.actions.jog) {
-          mx.fadeTo('jog', 0.18, false);
-          mx.actions.jog.timeScale = clamp(speed / 3.4, 0.72, 1.32);
-        } else if (speed >= 0.45 && mx.actions.walk) {
-          mx.fadeTo('walk', 0.18, false);
-          mx.actions.walk.timeScale = clamp(speed / 1.5, 0.7, 1.35);
-        } else if (this.inWall && mx.actions.standing) {
-          mx.fadeTo('standing', 0.16, false);
-          mx.actions.standing.timeScale = 1.0;
         } else {
-          const idleName = mx.preferredIdle || (isGK ? 'gk_idle' : 'standing');
-          mx.fadeTo(idleName, 0.22, false);
-          if (mx.actions[idleName]) mx.actions[idleName].timeScale = 1.0;
+          // Smooth locomotion state machine with hysteresis so stride never flickers between walk/jog/run
+          const cur = mx.getActiveName();
+          const wantRun = cur === 'run' ? speed >= 4.2 : speed >= 4.9;
+          const wantJog = cur === 'jog' ? speed >= 1.7 : speed >= 2.2;
+          const wantWalk = cur === 'walk' ? speed >= 0.3 : speed >= 0.55;
+
+          if (wantRun && mx.actions.run) {
+            mx.fadeTo('run', 0.24, false);
+            mx.actions.run.timeScale = clamp(speed / 6.3, 0.82, 1.48);
+          } else if (wantJog && mx.actions.jog) {
+            mx.fadeTo('jog', 0.26, false);
+            mx.actions.jog.timeScale = clamp(speed / 3.4, 0.72, 1.28);
+          } else if (wantWalk && mx.actions.walk) {
+            mx.fadeTo('walk', 0.26, false);
+            mx.actions.walk.timeScale = clamp(speed / 1.55, 0.68, 1.3);
+          } else if (this.inWall && mx.actions.standing) {
+            mx.fadeTo('standing', 0.24, false);
+            mx.actions.standing.timeScale = 1.0;
+          } else {
+            const idleName = mx.preferredIdle || (isGK ? 'gk_idle' : 'standing');
+            mx.fadeTo(idleName, 0.30, false);
+            if (mx.actions[idleName]) mx.actions[idleName].timeScale = 1.0;
+          }
         }
 
         mx.mixer.update(dt);
 
-        // Post-mixer procedural bone overrides for special football moments
+        // Post-mixer procedural bone overrides for natural football fluidity
         const b = mx.bones;
         const lArm = b.mixamorigLeftArm;
         const rArm = b.mixamorigRightArm;
         const lFore = b.mixamorigLeftForeArm;
         const rFore = b.mixamorigRightForeArm;
         const neck = b.mixamorigNeck;
+        const headBone = b.mixamorigHead;
+        const spine1 = b.mixamorigSpine1;
 
-        if (neck && ballWorldPos) {
+        // Smooth ball tracking across neck + head so players look naturally toward the ball
+        if (ballWorldPos) {
           const toBall = Math.atan2(ballWorldPos.x - p.x, ballWorldPos.z - p.z);
-          const rel = clamp(wrapAngle(toBall - st.yaw), -0.85, 0.85);
-          neck.rotation.y += rel * 0.45;
+          const rel = clamp(wrapAngle(toBall - st.yaw), -0.9, 0.9);
+          st.headLook = lerp(st.headLook || 0, rel, Math.min(1, dt * 7));
+          if (neck) neck.rotation.y += st.headLook * 0.28;
+          if (headBone) headBone.rotation.y += st.headLook * 0.34;
+        }
+        // Subtle torso twist into turns so directional changes feel fluid, not rigid
+        if (spine1) {
+          const twist = clamp(st.yawRate * 0.08, -0.22, 0.22);
+          spine1.rotation.y += twist;
         }
 
         if (this.holdingBall && !(mx.actions.gk_catch || mx.actions.gk_scoop) && lArm && rArm && lFore && rFore) {
@@ -1462,9 +1480,10 @@ export function createPlayerRig({ team, number, role = 'outfield', x = 0, z = 0 
           return;
         }
 
-        const targetRoll = clamp(-st.yawRate * speed * 0.024, -0.24, 0.24);
+        const targetRoll = clamp(-st.yawRate * speed * 0.026, -0.26, 0.26);
+        const targetLean = clamp(speed * 0.011 + st.accel * 0.008, -0.04, 0.11);
         st.roll += (targetRoll - st.roll) * Math.min(1, dt * 7);
-        body.rotation.x = lerp(body.rotation.x, 0, Math.min(1, dt * 10));
+        body.rotation.x = lerp(body.rotation.x, targetLean, Math.min(1, dt * 8));
         body.rotation.z = st.roll;
         body.position.x = lerp(body.position.x, 0, Math.min(1, dt * 8));
         body.position.y = lerp(body.position.y, 0, Math.min(1, dt * 8));

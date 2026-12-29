@@ -696,8 +696,9 @@ export function createMixamoPlayerInstance(asset, { team, isGK, number = 0 }) {
           ? 'standing'
           : 'idle';
 
+  const LOCO_CLIPS = new Set(['walk', 'jog', 'run']);
   let activeName = null;
-  const fadeTo = (name, fadeSec = 0.16, restart = false) => {
+  const fadeTo = (name, fadeSec = 0.22, restart = false) => {
     const next = actions[name] || actions.standing || actions.gk_idle || actions.idle;
     if (!next) return;
     if (activeName === name && !restart) return;
@@ -705,7 +706,8 @@ export function createMixamoPlayerInstance(asset, { team, isGK, number = 0 }) {
     if (restart) next.reset();
     next.enabled = true;
     if (prev && prev !== next) {
-      next.crossFadeFrom(prev, fadeSec, false);
+      const warpStride = LOCO_CLIPS.has(activeName) && LOCO_CLIPS.has(name);
+      next.crossFadeFrom(prev, fadeSec, warpStride);
     }
     next.play();
     activeName = name;

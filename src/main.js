@@ -1000,8 +1000,8 @@ function triggerPass(powerNorm = 0.55, isLofted = false) {
     evaluatePassOffside('red', best.root.position.x, best.root.position.z);
   }
 
-  // Swipe up -> high arcing lobbed pass (clears defenders' heads cleanly); no swipe up -> flat driven ground pass
-  const passSpeed = isLofted ? 13.5 + p * 14.5 : 12.0 + p * 16.5;
+  // Swipe up -> high arcing lobbed pass (clears defenders' heads cleanly); no swipe up -> 1.5x crisp flat ground pass
+  const passSpeed = isLofted ? 13.5 + p * 14.5 : (12.0 + p * 16.5) * 1.5;
   ball.vel.copy(targetDir).multiplyScalar(passSpeed);
   ball.vel.y = isLofted ? 11.8 + p * 6.8 : 0.22 + p * 0.48;
   ball.spin.set(0, isLofted ? (player.pos.x < 0 ? 1.8 : -1.8) : 0, 0);
@@ -1825,6 +1825,10 @@ function updatePlayer(dt) {
       const pull = Math.min(1, dt * 9.5);
       ball.vel.x = THREE.MathUtils.lerp(ball.vel.x, (desiredX - ball.pos.x) * 8.5, pull);
       ball.vel.z = THREE.MathUtils.lerp(ball.vel.z, (desiredZ - ball.pos.z) * 8.5, pull);
+      if (ball.pos.y > BALL_RADIUS + 0.02) {
+        ball.pos.y = THREE.MathUtils.lerp(ball.pos.y, BALL_RADIUS, Math.min(1, dt * 16));
+        ball.vel.y = Math.min(0, ball.vel.y);
+      }
       ball.lastTouchTeam = 'red';
       ball.carrier = 'player';
       ball.userCalledPass = false;
@@ -2417,7 +2421,7 @@ function aiKickBall(kicker, targetX, targetZ, speed, loft = 1.2, spinY = 0) {
   ball.aiTouchLock = 0.34;
   ball.shotCooldown = 0.25;
   ball.lastTouchTeam = kicker.team;
-  kicker.kickTimer = 0.34;
+  kicker.kickTimer = 0.48;
   kicker.passHoldTimer = 0;
   kicker.root.rotation.y = Math.atan2(dx, dz);
   audio.playKick(Math.min(0.85, speed / 26));
@@ -2463,21 +2467,35 @@ function aiHeadBall(headerRig, targetX, targetZ, speed, loft = 1.4, spinY = 0) {
 function updateAI(dt) {
   if (ball.aiTouchLock > 0) ball.aiTouchLock = Math.max(0, ball.aiTouchLock - dt);
 
-  // Pick closest chaser per team so players actively contest loose balls (never just waiting)
+  // Pick the 2 closest chasers per team so players aggressively press and contest every ball
   let closestRed = null;
   let closestRedD = Infinity;
+  let secondRed = null;
+  let secondRedD = Infinity;
   teammates.forEach((t) => {
     if (t.role === 'gk') return;
     const d = Math.hypot(ball.pos.x - t.root.position.x, ball.pos.z - t.root.position.z);
-    if (d < closestRedD) { closestRedD = d; closestRed = t; }
+    if (d < closestRedD) {
+      secondRed = closestRed; secondRedD = closestRedD;
+      closestRed = t; closestRedD = d;
+    } else if (d < secondRedD) {
+      secondRed = t; secondRedD = d;
+    }
   });
 
   let closestWhite = null;
   let closestWhiteD = Infinity;
+  let secondWhite = null;
+  let secondWhiteD = Infinity;
   opponents.forEach((o) => {
     if (o.role === 'gk') return;
     const d = Math.hypot(ball.pos.x - o.root.position.x, ball.pos.z - o.root.position.z);
-    if (d < closestWhiteD) { closestWhiteD = d; closestWhite = o; }
+    if (d < closestWhiteD) {
+      secondWhite = closestWhite; secondWhiteD = closestWhiteD;
+      closestWhite = o; closestWhiteD = d;
+    } else if (d < secondWhiteD) {
+      secondWhite = o; secondWhiteD = d;
+    }
   });
 
   // --- RED TEAMMATES (Active runs, GK catch & punt, long passes, crosses, headers & shooting!) ---
@@ -2641,7 +2659,7 @@ function updateAI(dt) {
       ball.aiTouchLock <= 0 &&
       ball.carrier !== 'player' &&
       ball.carrier !== t &&
-      distBall < 1.35 &&
+      distBall < 1.65 &&
       ball.pos.y < 1.15 &&
       state.goalFreezeTimer <= 0
     ) {
@@ -2668,7 +2686,7 @@ function updateAI(dt) {
       }
       ball.carrier = t;
       ball.lastTouchTeam = 'red';
-      ball.aiTouchLock = 0.68; // Give new ball carrier clean space to dribble/pass (prevents ping-pong!)
+      ball.aiTouchLock = 0.46; // Responsive turnover lock while preventing ping-pong loops
       t.passHoldTimer = 0.42 + Math.random() * 0.48;
       audio.playTouch();
     }
@@ -2692,6 +2710,7 @@ function updateAI(dt) {
       const fx = Math.sin(t.root.rotation.y);
       const fz = Math.cos(t.root.rotation.y);
       ball.pos.x = THREE.MathUtils.lerp(ball.pos.x, t.root.position.x + fx * 0.85, Math.min(1, dt * 14));
+      ball.pos.y = THREE.MathUtils.lerp(ball.pos.y, BALL_RADIUS, Math.min(1, dt * 18));
       ball.pos.z = THREE.MathUtils.lerp(ball.pos.z, t.root.position.z + fz * 0.85, Math.min(1, dt * 14));
       ball.vel.set(t.vx, 0, t.vz);
 
@@ -2756,10 +2775,15 @@ function updateAI(dt) {
     let tz = t.homeZ + waveZ;
     let maxS = distBall > 26 ? 2.2 : 4.2; // Walk calmly when far away from play!
 
-    if (!isBallHeldByGK() && t === closestRed && ball.carrier !== 'player' && (!ball.carrier || ball.carrier.team === 'white')) {
+    const redCanPress = !isBallHeldByGK() && ball.carrier !== 'player' && (!ball.carrier || ball.carrier.team === 'white');
+    if (redCanPress && t === closestRed) {
       tx = ball.pos.x;
       tz = ball.pos.z;
-      maxS = 9.8; // Full explosive sprint to press / win loose ball
+      maxS = 10.2; // Full explosive sprint directly to win the ball
+    } else if (redCanPress && t === secondRed && secondRedD < 18) {
+      tx = ball.pos.x + (t.root.position.x > ball.pos.x ? 1.2 : -1.2);
+      tz = ball.pos.z + 1.0;
+      maxS = 9.2; // Second presser closes down aggressively
     } else if (t.role === 'st') {
       tx = THREE.MathUtils.clamp(ball.pos.x * 0.3 + 2.5 + waveX * 0.7, -9, 10);
       tz = THREE.MathUtils.clamp(ball.pos.z - 11 + waveZ * 0.5, -45, -18);
@@ -2789,9 +2813,10 @@ function updateAI(dt) {
     const dx = tx - t.root.position.x;
     const dz = tz - t.root.position.z;
     const d = Math.hypot(dx, dz);
-    if (d > 0.55) {
-      t.vx = THREE.MathUtils.lerp(t.vx, (dx / d) * Math.min(maxS, d * 1.8), dt * 4.2);
-      t.vz = THREE.MathUtils.lerp(t.vz, (dz / d) * Math.min(maxS, d * 1.8), dt * 4.2);
+    if (d > 0.45) {
+      const accelRate = (redCanPress && (t === closestRed || t === secondRed)) ? 6.2 : 4.6;
+      t.vx = THREE.MathUtils.lerp(t.vx, (dx / d) * Math.min(maxS, d * 2.1), dt * accelRate);
+      t.vz = THREE.MathUtils.lerp(t.vz, (dz / d) * Math.min(maxS, d * 2.1), dt * accelRate);
     } else {
       t.vx *= 0.86;
       t.vz *= 0.86;
@@ -2969,7 +2994,7 @@ function updateAI(dt) {
       !isBallHeldByGK() &&
       ball.aiTouchLock <= 0 &&
       ball.carrier !== o &&
-      distBall < 1.32 &&
+      distBall < 1.65 &&
       ball.pos.y < 1.15 &&
       state.goalFreezeTimer <= 0
     ) {
@@ -2996,13 +3021,13 @@ function updateAI(dt) {
         ball.carrier = o;
         ball.lastTouchTeam = 'white';
         ball.shotCooldown = 0.45;
-        ball.aiTouchLock = 0.68;
+        ball.aiTouchLock = 0.46;
         o.passHoldTimer = 0.42 + Math.random() * 0.48;
         audio.playKick(0.45);
       } else {
         ball.carrier = o;
         ball.lastTouchTeam = 'white';
-        ball.aiTouchLock = 0.68;
+        ball.aiTouchLock = 0.46;
         o.passHoldTimer = 0.45 + Math.random() * 0.5;
         audio.playTouch();
       }
@@ -3027,6 +3052,7 @@ function updateAI(dt) {
       const fx = Math.sin(o.root.rotation.y);
       const fz = Math.cos(o.root.rotation.y);
       ball.pos.x = THREE.MathUtils.lerp(ball.pos.x, o.root.position.x + fx * 0.85, Math.min(1, dt * 14));
+      ball.pos.y = THREE.MathUtils.lerp(ball.pos.y, BALL_RADIUS, Math.min(1, dt * 18));
       ball.pos.z = THREE.MathUtils.lerp(ball.pos.z, o.root.position.z + fz * 0.85, Math.min(1, dt * 14));
       ball.vel.set(o.vx, 0, o.vz);
 
@@ -3086,10 +3112,15 @@ function updateAI(dt) {
     let tz = o.homeZ + waveZ;
     let speedLimit = distBall > 26 ? 2.1 : 4.2;
 
-    if (!isBallHeldByGK() && o === closestWhite && (!ball.carrier || ball.carrier === 'player' || ball.carrier.team === 'red')) {
-      tx = ball.pos.x * 0.94;
-      tz = ball.pos.z - 1.5;
-      speedLimit = 9.7; // Full explosive sprint to press ball carrier
+    const whiteCanPress = !isBallHeldByGK() && (!ball.carrier || ball.carrier === 'player' || ball.carrier.team === 'red');
+    if (whiteCanPress && o === closestWhite) {
+      tx = ball.pos.x;
+      tz = ball.pos.z;
+      speedLimit = 10.2; // Full explosive sprint directly to win the ball
+    } else if (whiteCanPress && o === secondWhite && secondWhiteD < 18) {
+      tx = ball.pos.x + (o.root.position.x > ball.pos.x ? 1.2 : -1.2);
+      tz = ball.pos.z - 1.0;
+      speedLimit = 9.2; // Second presser closes down aggressively
     } else if (whiteAttacking && o.role === 'st') {
       tx = THREE.MathUtils.clamp(ball.pos.x * 0.35 + waveX * 0.6, -8.5, 8.5);
       tz = THREE.MathUtils.clamp(ball.pos.z + 14 + waveZ * 0.4, 16, 44.5);
@@ -3120,9 +3151,10 @@ function updateAI(dt) {
     const dx = tx - o.root.position.x;
     const dz = tz - o.root.position.z;
     const d = Math.hypot(dx, dz);
-    if (d > 0.55) {
-      o.vx = THREE.MathUtils.lerp(o.vx, (dx / d) * Math.min(speedLimit, d * 1.7), dt * 4.4);
-      o.vz = THREE.MathUtils.lerp(o.vz, (dz / d) * Math.min(speedLimit, d * 1.7), dt * 4.4);
+    if (d > 0.45) {
+      const accelRate = (whiteCanPress && (o === closestWhite || o === secondWhite)) ? 6.2 : 4.8;
+      o.vx = THREE.MathUtils.lerp(o.vx, (dx / d) * Math.min(speedLimit, d * 2.1), dt * accelRate);
+      o.vz = THREE.MathUtils.lerp(o.vz, (dz / d) * Math.min(speedLimit, d * 2.1), dt * accelRate);
     } else {
       o.vx *= 0.86;
       o.vz *= 0.86;
