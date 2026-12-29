@@ -998,9 +998,9 @@ function triggerPass(powerNorm = 0.55, isLofted = false) {
   }
 
   // Swipe up -> high arcing lobbed pass (clears defenders' heads cleanly); no swipe up -> flat driven ground pass
-  const passSpeed = isLofted ? 14.5 + p * 15.0 : 12.0 + p * 16.5;
+  const passSpeed = isLofted ? 13.5 + p * 14.5 : 12.0 + p * 16.5;
   ball.vel.copy(targetDir).multiplyScalar(passSpeed);
-  ball.vel.y = isLofted ? 8.6 + p * 5.8 : 0.22 + p * 0.48;
+  ball.vel.y = isLofted ? 11.8 + p * 6.8 : 0.22 + p * 0.48;
   ball.spin.set(0, isLofted ? (player.pos.x < 0 ? 1.8 : -1.8) : 0, 0);
   ball.shotCooldown = 0.38;
   ball.lastTouchTeam = 'red';
@@ -1025,10 +1025,10 @@ function triggerCross(powerNorm = 0.65, isLofted = false) {
 
   // Swipe up -> high arcing cross (clears defenders' heads); no swipe up -> crisp low driven cross (mendatar)
   const speed = isLofted
-    ? THREE.MathUtils.clamp(13.5 + p * 15.5 + dist * 0.14, 14.5, 30)
+    ? THREE.MathUtils.clamp(12.8 + p * 14.5 + dist * 0.13, 13.5, 28.5)
     : THREE.MathUtils.clamp(15.5 + p * 16.5 + dist * 0.1, 16, 32);
   ball.vel.copy(to).multiplyScalar(speed);
-  ball.vel.y = isLofted ? 9.2 + p * 6.0 : 0.45 + p * 0.85;
+  ball.vel.y = isLofted ? 12.2 + p * 6.8 : 0.45 + p * 0.85;
   ball.spin.set(0, isLofted ? 3.2 + p * 3.4 : 2.2 + p * 2.0, 0);
   ball.shotCooldown = 0.4;
   ball.lastTouchTeam = 'red';
@@ -1607,8 +1607,8 @@ if (touchMoveZone) {
         if (e.pointerId !== activeId || state.chargeAction !== action) return;
         // Visual upward swipe (accounts for CSS 90deg rotated landscape)
         const upSwipe = state.isRotatedLandscape ? (e.clientX - startX) : (startY - e.clientY);
-        const loftNow = upSwipe >= 24;
-        if (loftNow !== state.chargeLoft && (loftNow || upSwipe < 14)) {
+        const loftNow = upSwipe >= 16;
+        if (loftNow !== state.chargeLoft && (loftNow || upSwipe < 8)) {
           state.chargeLoft = loftNow;
           powerLabel.textContent = action === 'pass'
             ? (loftNow ? 'PASS ↑' : 'PASS')
@@ -2406,8 +2406,8 @@ function aiPassTo(kicker, targetX, targetZ, forceLoft = null) {
   const d = Math.hypot(targetX - ball.pos.x, targetZ - ball.pos.z);
   const isLofted = forceLoft !== null ? forceLoft : (d > 7 && Math.random() < 0.45);
   if (isLofted) {
-    const speed = THREE.MathUtils.clamp(10.5 + d * 0.40, 12.5, 30.5);
-    const loft = THREE.MathUtils.clamp(7.4 + d * 0.16, 7.8, 13.0);
+    const speed = THREE.MathUtils.clamp(9.8 + d * 0.36, 11.5, 28.0);
+    const loft = THREE.MathUtils.clamp(10.8 + d * 0.18, 11.2, 16.8);
     const spinY = (kicker.root.position.x < targetX ? 1 : -1) * Math.min(2.4, d * 0.06);
     aiKickBall(kicker, targetX, targetZ, speed, loft, spinY);
   } else {
@@ -2580,6 +2580,7 @@ function updateAI(dt) {
       distBall < 2.2 &&
       ball.pos.y >= 1.15 &&
       ball.pos.y <= 2.45 &&
+      ball.vel.y < 5.5 &&
       t.headerTimer <= 0 &&
       state.goalFreezeTimer <= 0
     ) {
@@ -2908,6 +2909,7 @@ function updateAI(dt) {
       distBall < 2.2 &&
       ball.pos.y >= 1.15 &&
       ball.pos.y <= 2.45 &&
+      ball.vel.y < 5.5 &&
       o.headerTimer <= 0 &&
       state.goalFreezeTimer <= 0
     ) {
