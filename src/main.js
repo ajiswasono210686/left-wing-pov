@@ -2555,15 +2555,14 @@ function updateAI(dt) {
   // --- RED TEAMMATES (Active runs, GK catch & punt, long passes, crosses, headers & shooting!) ---
   teammates.forEach((t, idx) => {
     if (t.role === 'gk') {
-      // If Red GK is holding the ball in hands -> lock cleanly to keeper's actual hands, then launch a long goal kick!
+      // If Red GK is holding the ball in hands -> stay planted (no forward sliding!), lock ball to hands, then launch goal kick!
       if (ball.carrier === t && state.goalFreezeTimer <= 0) {
         t.holdingBall = true;
         t.gkHoldTimer = (t.gkHoldTimer || 0) - dt;
-        t.vx = THREE.MathUtils.lerp(t.vx, 0, dt * 6);
-        t.vz = THREE.MathUtils.lerp(t.vz, t.root.position.z > 44.5 ? -1.8 : 0, dt * 5);
-        t.root.position.z += t.vz * dt;
+        t.vx = 0;
+        t.vz = 0;
         t.root.rotation.y = Math.PI;
-        t.updateAnimation(dt, Math.abs(t.vz), ball.pos);
+        t.updateAnimation(dt, 0, ball.pos);
         t.getHandsWorldPos(ball.pos);
         ball.vel.set(0, 0, 0);
 
@@ -2912,15 +2911,14 @@ function updateAI(dt) {
   const whiteAttacking = (ball.carrier && ball.carrier.team === 'white') || ball.lastTouchTeam === 'white';
   opponents.forEach((o, idx) => {
     if (o.role === 'gk') {
-      // If White GK caught & is holding the ball -> lock cleanly to keeper's actual hands, then launch a long goal kick!
+      // If White GK caught & is holding the ball -> stay planted (no forward sliding!), lock ball to hands, then launch goal kick!
       if (ball.carrier === o && state.goalFreezeTimer <= 0) {
         o.holdingBall = true;
         o.gkHoldTimer = (o.gkHoldTimer || 0) - dt;
-        o.vx = THREE.MathUtils.lerp(o.vx, 0, dt * 6);
-        o.vz = THREE.MathUtils.lerp(o.vz, o.root.position.z < -44.5 ? 1.8 : 0, dt * 5);
-        o.root.position.z += o.vz * dt;
+        o.vx = 0;
+        o.vz = 0;
         o.root.rotation.y = 0;
-        o.updateAnimation(dt, Math.abs(o.vz), ball.pos);
+        o.updateAnimation(dt, 0, ball.pos);
         o.getHandsWorldPos(ball.pos);
         ball.vel.set(0, 0, 0);
 
