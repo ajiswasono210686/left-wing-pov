@@ -25,6 +25,8 @@ const btnModeAuto = document.getElementById('btn-mode-auto');
 const btnModeLandscape = document.getElementById('btn-mode-landscape');
 const btnFullscreen = document.getElementById('btn-fullscreen');
 const btnInstallApp = document.getElementById('btn-install-app');
+const btnVenueCity = document.getElementById('btn-venue-city');
+const btnVenueStadium = document.getElementById('btn-venue-stadium');
 const btnTimeDay = document.getElementById('btn-time-day');
 const btnTimeNight = document.getElementById('btn-time-night');
 const btnGfxSmooth = document.getElementById('btn-gfx-smooth');
@@ -292,6 +294,7 @@ const state = {
   viewMode: 'auto', // 'auto' | 'landscape'
   isRotatedLandscape: false,
   gfxQuality: 'smooth', // 'smooth' | 'high'
+  venue: 'city', // 'city' | 'stadium'
   timeOfDay: 'day', // 'day' | 'night'
   homeKitColor: 'red',
   homeKitPattern: 'solid',
@@ -1099,6 +1102,18 @@ function applyGraphicsQuality(quality) {
   resizeViewport();
 }
 
+function applyVenue(venue) {
+  const isStadium = venue === 'stadium';
+  state.venue = isStadium ? 'stadium' : 'city';
+  env.setVenue(state.venue);
+  if (btnVenueCity && btnVenueStadium) {
+    btnVenueCity.classList.toggle('is-active', !isStadium);
+    btnVenueCity.setAttribute('aria-pressed', String(!isStadium));
+    btnVenueStadium.classList.toggle('is-active', isStadium);
+    btnVenueStadium.setAttribute('aria-pressed', String(isStadium));
+  }
+}
+
 function applyTimeOfDay(mode) {
   const isNight = mode === 'night';
   const isHigh = state.gfxQuality === 'high';
@@ -1281,6 +1296,12 @@ if (btnModeAuto) {
 }
 if (btnModeLandscape) {
   btnModeLandscape.addEventListener('click', () => setViewMode('landscape'));
+}
+if (btnVenueCity) {
+  btnVenueCity.addEventListener('click', () => applyVenue('city'));
+}
+if (btnVenueStadium) {
+  btnVenueStadium.addEventListener('click', () => applyVenue('stadium'));
 }
 if (btnTimeDay) {
   btnTimeDay.addEventListener('click', () => applyTimeOfDay('day'));
