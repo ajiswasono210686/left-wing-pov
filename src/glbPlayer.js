@@ -411,6 +411,11 @@ function attachPlayerAppearanceShader(
 function sanitizeMixamoClip(clip, name) {
   const clean = clip.clone();
   clean.name = name;
+  const flipY180 = name === 'throw_in'
+    ? new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI)
+    : null;
+  const tmpQ = new THREE.Quaternion();
+
   clean.tracks = clean.tracks
     .filter((track) => !track.name.endsWith('.scale'))
     .map((track) => {
@@ -423,6 +428,18 @@ function sanitizeMixamoClip(clip, name) {
           vals[i + 2] = z0;
         }
         return new THREE.VectorKeyframeTrack(track.name, track.times, vals);
+      }
+      if (flipY180 && track.name.endsWith('Hips.quaternion')) {
+        const vals = new Float32Array(track.values);
+        for (let i = 0; i < vals.length; i += 4) {
+          tmpQ.set(vals[i], vals[i + 1], vals[i + 2], vals[i + 3]);
+          tmpQ.premultiply(flipY180);
+          vals[i] = tmpQ.x;
+          vals[i + 1] = tmpQ.y;
+          vals[i + 2] = tmpQ.z;
+          vals[i + 3] = tmpQ.w;
+        }
+        return new THREE.QuaternionKeyframeTrack(track.name, track.times, vals);
       }
       return track;
     });

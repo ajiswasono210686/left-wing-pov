@@ -2347,6 +2347,7 @@ function updateRestart(dt) {
   // Animate players first so hand bones are at their live pose for throw-in ball tracking
   if (r.type === 'throwin' && r.taker && r.taker !== 'player') {
     r.taker.holdingBallOverhead = true;
+    r.taker.root.rotation.y = r.x < 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
   }
   teammates.forEach((t) => t.updateAnimation(dt, 0, ball.pos));
   opponents.forEach((o) => o.updateAnimation(dt, 0, ball.pos));

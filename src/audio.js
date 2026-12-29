@@ -12,6 +12,11 @@ export class MatchAudio {
     this.masterGain = null;
     this.started = false;
     this.crowdExcitement = 0; // 0..1 dynamic intensity
+    this.drumTimer = null;
+    this.drumStep = 0;
+    this.drumPatternIdx = 0;
+    this.chantTimer = null;
+    this.chantIdx = 0;
   }
 
   init() {
@@ -31,6 +36,7 @@ export class MatchAudio {
       this.masterGain.connect(this.ctx.destination);
       this.startAmbience();
       this.startStadiumCrowd();
+      this.startStadiumDrumsAndChants();
       this.started = true;
     } catch {
       this.ctx = null;
@@ -168,6 +174,177 @@ export class MatchAudio {
     mix.connect(this.crowdGain);
     this.crowdGain.connect(this.masterGain);
     src.start();
+  }
+
+  /**
+   * Starts authentic stadium ultras bass drum rhythms, rhythmic crowd clapping,
+   * and melodic terrace crowd chants ("Ooooh / Ole-Ole") when playing in Stadion Megah.
+   */
+  startStadiumDrumsAndChants() {
+    if (!this.ctx || this.drumTimer) return;
+
+    // 3 classic football terrace drum patterns (16 eighth-note steps per bar):
+    // 'B' = deep bass drum hit, 'b' = softer double beat, 'C' = crowd clap, '.' = rest
+    const patterns = [
+      ['B', '.', 'B', '.', 'B', 'b', 'B', '.', 'C', '.', 'C', '.', 'B', '.', 'C', '.'],
+      ['B', '.', '.', 'B', 'B', '.', 'C', '.', 'B', '.', 'b', 'B', '.', 'C', 'C', '.'],
+      ['B', '.', 'C', '.', 'B', 'b', 'C', '.', 'B', '.', 'C', '.', 'B', 'b', 'B', 'C'],
+    ];
+
+    const stepMs = 245; // ~122 BPM energetic football stadium pulse
+    this.drumTimer = setInterval(() => {
+      if (!this.ctx || !this.enabled || this.venue !== 'stadium' || this.ctx.state !== 'running') return;
+      const pat = patterns[this.drumPatternIdx % patterns.length];
+      const sym = pat[this.drumStep % pat.length];
+      const energy = 0.72 + this.crowdExcitement * 0.45;
+
+      if (sym === 'B') this._playStadiumDrum(0.24 * energy, 88);
+      else if (sym === 'b') this._playStadiumDrum(0.16 * energy, 98);
+      else if (sym === 'C') this._playCrowdClap(0.11 * energy);
+
+      this.drumStep++;
+      // Rotate drum pattern every 4 bars (64 steps)
+      if (this.drumStep % 64 === 0) {
+        this.drumPatternIdx = (this.drumPatternIdx + 1) % patterns.length;
+      }
+    }, stepMs);
+
+    // Periodic melodic stadium terrace crowd chants (every ~7.5s)
+    const scheduleNextChant = () => {
+      const delay = 6500 + Math.random() * 4500;
+      this.chantTimer = setTimeout(() => {
+        if (this.ctx && this.enabled && this.venue === 'stadium' && this.ctx.state === 'running') {
+          this._playCrowdChantPhrase(this.chantIdx % 3);
+          this.chantIdx++;
+        }
+        scheduleNextChant();
+      }, delay);
+    };
+    scheduleNextChant();
+  }
+
+  _playStadiumDrum(vol = 0.22, startHz = 90) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+
+    // Deep resonant surdo / stadium bass drum body
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(startHz, t);
+    osc.frequency.exponentialRampToValueAtTime(40, t + 0.19);
+
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(vol, t + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+
+    // Subtle stadium echo tail (+110ms)
+    const echoGain = this.ctx.createGain();
+    echoGain.gain.value = 0.32;
+    const delay = this.ctx.createDelay(0.3);
+    delay.delayTime.value = 0.11;
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    gain.connect(delay);
+    delay.connect(echoGain);
+    echoGain.connect(this.masterGain);
+
+    osc.start(t);
+    osc.stop(t + 0.28);
+
+    // Soft mallet skin attack
+    this._noiseBurst(0.04, 240, vol * 0.35, 'lowpass');
+  }
+
+  _playCrowdClap(vol = 0.1) {
+    if (!this.ctx) return;
+    // Two slightly staggered bursts simulate thousands of hands clapping together across the stands
+    this._noiseBurst(0.075, 1150, vol, 'bandpass');
+    setTimeout(() => {
+      if (this.ctx && this.enabled && this.venue === 'stadium') {
+        this._noiseBurst(0.065, 1380, vol * 0.72, 'bandpass');
+      }
+    }, 24);
+  }
+
+  /**
+   * Synthesizes a multi-voice formant-filtered stadium crowd singing a football terrace chant!
+   */
+  _playCrowdChantPhrase(melodyIdx = 0) {
+    if (!this.ctx || !this.enabled) return;
+    // Frequencies in Hz (low male-dominated stadium chorus baritone register: ~130-260 Hz)
+    // Each note: [freqHz, durationSec, vowelFormantF1, vowelFormantF2]
+    const melodies = [
+      // 0: Classic rising terrace anthem ("Oooh - ooooh - ooooh - oooooh!")
+      [
+        [164.8, 0.55, 450, 880],
+        [164.8, 0.35, 450, 880],
+        [196.0, 0.45, 620, 1150],
+        [164.8, 0.45, 450, 880],
+        [146.8, 0.50, 420, 820],
+        [130.8, 0.85, 580, 1080],
+      ],
+      // 1: "Olé, Olé, Olé, Olé!" stadium chant
+      [
+        [196.0, 0.38, 480, 920],
+        [220.0, 0.50, 680, 1280],
+        [196.0, 0.38, 480, 920],
+        [220.0, 0.50, 680, 1280],
+        [246.9, 0.48, 650, 1220],
+        [220.0, 0.78, 520, 980],
+      ],
+      // 2: Indonesian / Ultras rhythmic chant ("Hoo - hoo - hooo - hoo!")
+      [
+        [146.8, 0.42, 460, 880],
+        [164.8, 0.42, 540, 1020],
+        [196.0, 0.62, 680, 1240],
+        [196.0, 0.36, 680, 1240],
+        [164.8, 0.45, 520, 980],
+        [146.8, 0.75, 440, 850],
+      ],
+    ];
+
+    const notes = melodies[melodyIdx % melodies.length];
+    const volScale = 0.055 + this.crowdExcitement * 0.032;
+    let cursor = this.ctx.currentTime + 0.05;
+
+    notes.forEach(([freq, dur, f1Hz, f2Hz]) => {
+      // 4 detuned chorus voices per note so it sounds like a wide crowd singing, never a single synth
+      const detunes = [-14, -5, 6, 15];
+      const noteGain = this.ctx.createGain();
+      noteGain.gain.setValueAtTime(0.0008, cursor);
+      noteGain.gain.linearRampToValueAtTime(volScale, cursor + 0.09);
+      noteGain.gain.setValueAtTime(volScale * 0.88, cursor + dur * 0.68);
+      noteGain.gain.exponentialRampToValueAtTime(0.0008, cursor + dur);
+
+      const f1 = this.ctx.createBiquadFilter();
+      f1.type = 'bandpass';
+      f1.frequency.value = f1Hz;
+      f1.Q.value = 2.6;
+
+      const f2 = this.ctx.createBiquadFilter();
+      f2.type = 'bandpass';
+      f2.frequency.value = f2Hz;
+      f2.Q.value = 3.2;
+
+      f1.connect(noteGain);
+      f2.connect(noteGain);
+      noteGain.connect(this.masterGain);
+
+      detunes.forEach((cents) => {
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, cursor);
+        osc.detune.setValueAtTime(cents, cursor);
+        osc.connect(f1);
+        osc.connect(f2);
+        osc.start(cursor);
+        osc.stop(cursor + dur + 0.03);
+      });
+
+      cursor += dur + 0.05;
+    });
   }
 
   /**
